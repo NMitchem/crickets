@@ -10,12 +10,12 @@
   ripples --json          everything recorded
   ripples --demo          invented data, to look around
 """
-import argparse, json, os, shlex, shutil, subprocess, sys, textwrap, time, urllib.parse
+import argparse, json, os, shlex, shutil, subprocess, sys, textwrap, threading, time, urllib.parse
 
 from . import config, demo, fetch, model
 from .net import Failed
 from .store import Store
-from .view import View
+from .view import App
 
 STALE = 3600
 
@@ -44,17 +44,22 @@ def init(argv):
 
 
 def first_time():
-    """Opened with a key before there is a config: offer to make one, and stay until any problem has been read."""
+    """Opened with a key before there is a config: one question, then the numbers. Stays until any problem has been read."""
     wide = min(90, shutil.get_terminal_size().columns - 2)
+    say = lambda key, text: print(f"  {key:<7}" + textwrap.fill(text, wide - 9).replace("\n", "\n" + " " * 9))
     print("\nripples has nothing to follow yet.\n")
-    print(textwrap.fill("It can list your public GitHub repositories with gh, and look up their packages on npm, PyPI, crates.io and Packagist. "
-                        "After that, opening it also searches Hacker News, Lobsters and Stack Overflow for links to them.", wide) + "\n")
+    say("Enter", "Start with GitHub: views, clones and stars of your most starred public repositories, through your gh login.")
+    say("a", "Also look up their packages on npm, PyPI, crates.io and Packagist, and search Hacker News, Lobsters and Stack Overflow for links to them.")
+    say("q", "Close.")
     try:
-        if input("Set it up now? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+        said = input("\n> ").strip().lower()
+        if said not in ("", "a"):
             sys.exit(0)
         print("\nLooking...")
-        init([])
-        input("\nPress Enter to fetch your numbers. ")
+        text = config.propose(only_github=not said)
+        os.makedirs(os.path.dirname(config.config_path()), exist_ok=True)
+        with open(config.config_path(), "x") as f:
+            f.write(text)
     except EOFError:
         sys.exit(0)
     except (config.Bad, Failed) as e:
@@ -114,8 +119,7 @@ def show(argv):
     ap.add_argument("--no-fetch", action="store_true", help="only show what is already recorded")
     ap.add_argument("--demo", action="store_true", help="invented data")
     ap.add_argument("--png", metavar="FILE", help="save the picture instead of showing it")
-    ap.add_argument("--size", default="1440x900", help="for --png, in pixels (default 1440x900)")
-    ap.add_argument("--scale", type=float, default=1.5, help="for --png (default 1.5)")
+    ap.add_argument("--size", default="106x54", help="for --png, in columns and rows (default 106x54)")
     ap.add_argument("--project", help="for --png and the picture: start on this project")
     a = ap.parse_args(argv)
     store = None
@@ -147,7 +151,7 @@ def show(argv):
         return
 
     seen = store.get("seen", {}) if store else {}
-    view = View(projects, today, notes, model.since(projects, seen), fetched, can_fetch=not a.demo,
+    view = App(projects, today, notes, model.since(projects, seen), fetched, can_fetch=not a.demo, note="invented data" if a.demo else "",
                 open_url=lambda url: urllib.parse.urlsplit(url).scheme in ("http", "https") and
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -157,25 +161,45 @@ def show(argv):
             sys.exit(f"There is no project called {a.project}")
         view.chosen, view.open = found[0], True
     if a.png:
-        w, h = map(int, a.size.split("x"))
-        view.resize(w, h, a.scale)
-        view.draw().save(a.png)
+        view.resize(*map(int, a.size.split("x")), (14, 28))
+        view.draw().picture().save(a.png, optimize=True)
         return
 
     from . import screen
     view.wants_fetch = bool(store) and not a.no_fetch and time.time() - (fetched or 0) > STALE
 
-    def save(result, view):
-        got, view.notes = result
-        for project, items in got:
-            store.add(project, items)
+    wake, got = os.pipe(), []
+
+    def work():
+        try:
+            got.append(fetch.fetch(jobs))
+        except Exception as e:
+            got.append(e)
+        os.write(wake[1], b"\0")
+
+    def tick(view):
+        """Start a fetch if one was asked for, and take in what one brought."""
+        if view.wants_fetch and store:
+            view.wants_fetch, view.fetching = False, True
+            threading.Thread(target=work, daemon=True).start()
+            return True
+        if not got:
+            return False
+        result, view.fetching = got.pop(), False
+        if isinstance(result, Exception):
+            view.notes = [f"Couldn't fetch: {result}"]
+            return True
+        items, view.notes = result
+        for project, found in items:
+            store.add(project, found)
         view.fetched = time.time()
         store.set("fetched", view.fetched)
         store.set("notes", view.notes)
-        view.projects = store.projects([p.name for p in projects])
+        view.projects, view.hover = store.projects([p.name for p in projects]), None
         view.news = model.since(view.projects, seen)
-        view.hover = None
+        return True
 
-    screen.run(view, fetch=(lambda: fetch.fetch(jobs)) if store else None, store=save)
+    if not screen.run(view, wake, tick):
+        sys.exit("ripples needs a terminal that can show pictures (the kitty graphics protocol), such as Rex, Ghostty, kitty or WezTerm. Or use --text.")
     if store and any(p.series or p.posts for p in view.projects):
         store.set("seen", model.snapshot(view.projects))

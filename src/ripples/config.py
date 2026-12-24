@@ -146,8 +146,8 @@ def my_repos(net, limit=8):
     return got[:limit], len(got)
 
 
-def propose(repos=(), net=None):
-    """The text of a first config."""
+def propose(repos=(), net=None, only_github=False):
+    """The text of a first config. With only_github, nothing but GitHub is asked, now or later."""
     net = net or Net()
     if repos:
         if not all(re.fullmatch(r"[\w-]+/[\w.-]+", r) for r in repos):
@@ -170,6 +170,9 @@ def propose(repos=(), net=None):
             host = urllib.parse.urlsplit(page).netloc.lower()
             if not re.search(r"(npmjs\.com|pypi\.org|crates\.io|packagist\.org)$", host):
                 out.append(f"urls = [{json.dumps(page)}]")
+        if only_github:
+            out.append("talk = false        # delete this line to search Hacker News, Lobsters and Stack Overflow for links to it")
+            continue
         for source, name in manifest_names(net, repo):
             try:
                 ok = links_back(net, source, name, repo)

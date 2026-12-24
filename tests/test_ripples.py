@@ -1,15 +1,15 @@
 """No test here touches the network: every source is given invented answers in the shape of the real ones."""
-import email.message, io, json, subprocess, threading, urllib.error
+import email.message, io, json, re, subprocess, threading, urllib.error
 from pathlib import Path
 
 import pytest
 
-from ripples import cli, config, demo, fetch, model, sources
+from ripples import cli, config, demo, fetch, model, sources, view
 from ripples.config import Job
 from ripples.model import Post, Row, Series
 from ripples.net import Failed, Net, NotFound, RateLimited
 from ripples.store import Store
-from ripples.view import View
+from ripples.view import App
 
 TODAY = "2026-03-20"
 DATA = Path(__file__).parent / "data"
@@ -322,6 +322,17 @@ def test_init_only_takes_packages_that_link_back_to_the_repository():
     assert config.parse(__import__("tomllib").loads(text))[0] == ["tidepool"]
 
 
+def test_starting_with_github_only_asks_nobody_else():
+    asked = []
+    net = Fake({"gh repo list": [{"nameWithOwner": "example/tidepool", "stargazerCount": 1, "pushedAt": "x", "homepageUrl": ""}]})
+    run = net.run
+    net.run = lambda args, **kw: asked.append(args[:3]) or run(args, **kw)
+    net.get = lambda url, *a, **kw: pytest.fail(f"asked {url}")
+    text = config.propose(net=net, only_github=True)
+    assert asked == [["gh", "repo", "list"]]
+    assert [j.source for j in config.parse(__import__("tomllib").loads(text))[1]] == ["github"]
+
+
 def test_json_text_and_post_from_the_command_line(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RIPPLES_HOME", str(tmp_path))
     with pytest.raises(SystemExit, match="ripples init"):
@@ -336,27 +347,84 @@ def test_json_text_and_post_from_the_command_line(tmp_path, monkeypatch, capsys)
     assert "counts bots" in capsys.readouterr().out
 
 
-def test_the_picture_at_narrow_and_wide_and_what_the_mouse_finds():
+def app(cols=106, rows=63, **kw):
+    got = App(demo.projects(), demo.TODAY, **kw)
+    got.resize(cols, rows, (14, 28))
+    got.draw()
+    return got
+
+
+def words(a):
+    rows = {}
+    for (r, col), (ch, *_) in a.canvas.cells.items():
+        rows.setdefault(r, {})[col] = ch
+    return "\n".join("".join(row.get(i, " ") for i in range(a.cols)).rstrip() for _, row in sorted(rows.items()))
+
+
+def middle(a, value):
+    x0, y0, x1, y1, _ = next(s for s in a.canvas.spots if s[4] == value)
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+@pytest.mark.parametrize("size", [(106, 63), (68, 50), (200, 40), (80, 24), (40, 12), (12, 4)])
+def test_it_draws_at_any_size(size):
+    a = app(*size)
+    for name in ("3", "enter", "1", "2", "3", "right", "right", "right"):
+        a.key(name)
+        c = a.draw()
+        assert c.im.size == (size[0] * 14, size[1] * 28)
+        assert all(0 <= r < size[1] and 0 <= col < size[0] for r, col in c.cells)
+
+
+def test_every_project_has_the_same_scale():
+    """A column's height is its number, counted in squares that stand for the same in every lane."""
+    a = app()
+    each = [int(n.replace(",", "")) for n in re.findall(r"up to ([\d,]+) a square", words(a))]
+    days = model.days(model.shift(demo.TODAY, -29), demo.TODAY)
+    lanes = [view.Lane(p, days) for p in a.projects]
+    (_, _, step, across, size), scale, _ = a.heights(lanes, 45, a.frame(*a.sides(), 30))
+    found = 0
+    for lane in lanes[:2]:
+        for color, values, n in ((view.LOOKED, lane.up, each[0]), (view.TOOK, lane.down, each[1])):
+            for day in (days[3], days[15], days[25]):
+                x0, y0, x1, y1, _ = next(s for s in a.canvas.spots if s[4] == ("day", lane.project.name, day))
+                tall = sum(a.canvas.im.getpixel((round(x0) + 2, y)) == color for y in range(int(y0), int(y1)))
+                squares = -(-values[day] // n)
+                rows = -(-squares // across)
+                assert rows * (size - 1) - 40 <= tall <= rows * (size - 1), (lane.project.name, day)       # a star may cover the first ones
+                found += rows > 0
+    assert found == 12
+
+
+def test_what_the_mouse_finds():
     opened = []
-    view = View(demo.projects(), demo.TODAY, open_url=opened.append)
-    for size in ((720, 700), (1440, 900), (720, 300)):
-        view.resize(*size, 1.0)
-        assert view.draw().size == size
-    view.resize(1440, 900, 1.0)
-    view.draw()
-    box = view.where["rows"][1][0]
-    view.click(box[0] + 5, box[1] + 5)
-    assert view.open and view.chosen == 1
-    view.draw()
-    box, post = view.where["posts"][0]
-    assert view.move(box[0] + 3, box[1] + 3) and view.draw()
-    view.click(box[0] + 3, box[1] + 3)
+    a = app(open_url=opened.append)
+    day = model.shift(demo.TODAY, -6)
+    assert a.move(*middle(a, ("day", "tidepool", day))) and not a.move(*middle(a, ("day", "tidepool", day)))
+    a.draw()
+    assert "GitHub views" in words(a) and "Saturday 14 Mar" in words(a) and "Lobsters: Tidepool 2.0" in words(a)
+    a.press(*middle(a, ("day", "kelp", day)))
+    assert a.open and a.chosen == 1
+    a.draw()
+    post = a.projects[1].posts[0]
+    a.press(*middle(a, ("post", post.url)))
     assert opened == [post.url]
-    x0, y0, x1, y1 = view.where["plot"]
-    assert view.move(x1 - 2, y0 + 50) and view.hover[0] == "day" and view.draw()
-    assert not view.move(x1 - 3, y0 + 90)           # the same day: nothing to redraw
-    view.key("escape")
-    assert not view.open
+    a.key("escape")
+    assert not a.open and not a.done
+    a.key("escape")
+    assert a.done
+
+
+def test_a_day_nobody_recorded_has_no_water():
+    a = app()
+    x, _ = middle(a, ("day", "limpet", model.shift(demo.TODAY, -20)))
+    _, y0, _, y1, _ = next(s for s in a.canvas.spots if s[4] == ("day", "limpet", model.shift(demo.TODAY, -20)))
+    x2, _ = middle(a, ("day", "limpet", model.shift(demo.TODAY, -10)))
+    column = lambda x: {a.canvas.im.getpixel((int(x), y)) for y in range(int(y0), int(y1))}
+    assert (74, 74, 78) not in column(x) and (74, 74, 78) in column(x2)
+    a.move(x, (y0 + y1) / 2)
+    a.draw()
+    assert words(a).count("not recorded") >= 2
 
 
 def test_new_since_last_look():
@@ -376,13 +444,17 @@ def test_the_first_time_it_offers_to_set_itself_up(monkeypatch, tmp_path, capsys
     monkeypatch.delenv("EDITOR", raising=False)
     asked = []
     monkeypatch.setattr("builtins.input", lambda text="": asked.append(text) or "")
-    monkeypatch.setattr(config, "propose", lambda repos=(): (_ for _ in ()).throw(Failed("gh isn't signed in; run: gh auth login")))
+    monkeypatch.setattr(config, "propose", lambda repos=(), only_github=False: (_ for _ in ()).throw(Failed("gh isn't signed in; run: gh auth login")))
     with pytest.raises(SystemExit) as e:
         cli.first_time()
     assert e.value.code == 1 and "gh auth login" in capsys.readouterr().out and "close" in asked[-1] and not path.exists()
-    monkeypatch.setattr(config, "propose", lambda repos=(): '[[project]]\nname = "tidepool"\ngithub = "example/tidepool"\n')
+    monkeypatch.setattr(config, "propose", lambda repos=(), only_github=False: asked.append(only_github) or '[[project]]\nname = "tidepool"\ngithub = "example/tidepool"\n')
     cli.first_time()
-    assert config.load(str(path))[0] == ["tidepool"]
+    assert config.load(str(path))[0] == ["tidepool"] and asked[-1] is True          # Enter asks nobody but GitHub
+    path.unlink()
+    monkeypatch.setattr("builtins.input", lambda text="": "a")
+    cli.first_time()
+    assert asked[-1] is False
     monkeypatch.setattr("builtins.input", lambda text="": "n")
     with pytest.raises(SystemExit) as e:
         cli.first_time()

@@ -3,12 +3,15 @@
 Did anyone look, install it, or star it? ripples keeps your launch numbers in one place and marks your posts on the same
 time axis, so you see the post, then the visits, then the installs, then the stars.
 
-![Four small charts of views, downloads, clones and new stars, with two posts marked through them](assets/demo.png)
+![Four invented projects, each a line of water: visits stand above it, downloads hang below it, new stars float on it, and two posts drop in just before the big waves](assets/demo.png)
 
 *Invented numbers: `ripples --demo`.*
 
-Hover a day for its numbers. Hover a post for the three days from it against the three days before. It says what came
-*after* a post, not what the post caused. With several projects you first get one row each, with this week against last.
+Each project is a line of water. Visits stand above it, downloads hang below it, new stars float on it, and a post is a pin
+that drops in. Every project has the same scale, so a big wave is a big wave. Where there is no line, nothing was recorded.
+
+Hover a day for its numbers. Click a project for its page: each post with the three days before and after it, and where
+visits came from. It says what came *after* a post, not what the post caused.
 
 ## Install
 
@@ -23,8 +26,8 @@ WezTerm have the same graphics protocol, but I haven't tested them. `--text` and
 ## Set up
 
 ```sh
-ripples init          # proposes a config from your public repositories and lets you edit it (needs gh)
-ripples               # fetches and shows it
+ripples               # the first time: press Enter to follow your GitHub repositories (needs gh)
+ripples init          # or have it propose a config with packages too, and edit it
 ```
 
 `init` adds an npm, PyPI, crates.io or Packagist package only if the published package links back to your repository.
