@@ -1,6 +1,6 @@
 [project]
 name = "crickets"
-version = "0.1.0"
+dynamic = ["version"]
 description = "You launched. Did anyone notice? See if anyone uses your open source projects: GitHub stars, traffic and downloads from npm, PyPI, crates.io and Homebrew on one screen. For the terminal and Rex."
 readme = "README.md"
 license = "MIT"

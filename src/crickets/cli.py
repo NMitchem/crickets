@@ -12,7 +12,7 @@
 """
 import argparse, json, os, shlex, shutil, subprocess, sys, textwrap, threading, time, urllib.parse
 
-from . import config, demo, fetch, model
+from . import __version__, config, demo, fetch, model
 from .net import Failed
 from .store import Store
 from .view import App
@@ -113,6 +113,7 @@ def main(argv=None):
 
 def show(argv):
     ap = argparse.ArgumentParser(prog="crickets", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("command", nargs="?", choices=["fetch", "notes"])
     ap.add_argument("--json", action="store_true", help="everything recorded, as JSON")
     ap.add_argument("--text", action="store_true", help="a short summary")

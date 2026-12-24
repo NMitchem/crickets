@@ -1,10 +1,10 @@
 """No test here touches the network: every source is given invented answers in the shape of the real ones."""
-import email.message, io, json, re, subprocess, threading, urllib.error
+import email.message, io, json, re, subprocess, sys, threading, urllib.error
 from pathlib import Path
 
 import pytest
 
-from crickets import cli, config, demo, fetch, model, sources, view
+from crickets import __version__, cli, config, demo, fetch, model, sources, view
 from crickets.config import Job
 from crickets.model import Post, Row, Series
 from crickets.net import Failed, Net, NotFound, RateLimited
@@ -504,3 +504,8 @@ def test_the_first_time_it_offers_to_set_itself_up(monkeypatch, tmp_path, capsys
     with pytest.raises(SystemExit) as e:
         cli.first_time()
     assert e.value.code == 0
+
+
+def test_version():
+    out = subprocess.run([sys.executable, "-m", "crickets", "--version"], capture_output=True, text=True).stdout
+    assert out == f"crickets {__version__}\n"
