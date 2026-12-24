@@ -21,7 +21,7 @@ crickets --demo
 
 Then run `crickets` and press Enter to follow your GitHub repositories (needs `gh`).
 
-Or with [uv](https://docs.astral.sh/uv): `uv tool install git+https://github.com/NMitchem/crickets`
+Or with [uv](https://docs.astral.sh/uv), much quicker on an Intel Mac: `uv tool install git+https://github.com/NMitchem/crickets`
 
 Or tell Claude Code: *Install github.com/NMitchem/crickets and set it up for my repositories.*
 
