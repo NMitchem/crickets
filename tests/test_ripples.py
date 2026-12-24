@@ -365,3 +365,25 @@ def test_new_since_last_look():
     assert model.since(projects, seen) == []
     seen["kelp"] = {"stars": seen["kelp"]["stars"] - 3, "posts": []}
     assert model.since(projects, seen) == ["+3 stars", "1 new post"]
+
+
+def test_the_first_time_it_offers_to_set_itself_up(monkeypatch, tmp_path, capsys):
+    from ripples import cli, config
+    from ripples.net import Failed
+    path = tmp_path / "c" / "config.toml"
+    monkeypatch.setattr(config, "config_path", lambda: str(path))
+    monkeypatch.delenv("VISUAL", raising=False)
+    monkeypatch.delenv("EDITOR", raising=False)
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda text="": asked.append(text) or "")
+    monkeypatch.setattr(config, "propose", lambda repos=(): (_ for _ in ()).throw(Failed("gh isn't signed in; run: gh auth login")))
+    with pytest.raises(SystemExit) as e:
+        cli.first_time()
+    assert e.value.code == 1 and "gh auth login" in capsys.readouterr().out and "close" in asked[-1] and not path.exists()
+    monkeypatch.setattr(config, "propose", lambda repos=(): '[[project]]\nname = "tidepool"\ngithub = "example/tidepool"\n')
+    cli.first_time()
+    assert config.load(str(path))[0] == ["tidepool"]
+    monkeypatch.setattr("builtins.input", lambda text="": "n")
+    with pytest.raises(SystemExit) as e:
+        cli.first_time()
+    assert e.value.code == 0

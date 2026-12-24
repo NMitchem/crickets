@@ -43,6 +43,25 @@ def init(argv):
     print(f"Wrote {path}. Run `ripples` to fetch and look.")
 
 
+def first_time():
+    """Opened with a key before there is a config: offer to make one, and stay until any problem has been read."""
+    print("\nripples has nothing to follow yet.\n\n"
+          "It can list your public GitHub repositories with gh, and look up their packages on npm, PyPI, crates.io and\n"
+          "Packagist. After that, opening it also searches Hacker News, Lobsters and Stack Overflow for links to them.\n")
+    try:
+        if input("Set it up now? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+            sys.exit(0)
+        print("\nLooking...")
+        init([])
+        input("\nPress Enter to fetch your numbers. ")
+    except EOFError:
+        sys.exit(0)
+    except (config.Bad, Failed) as e:
+        print(f"\n{e}")
+        input("\nPress Enter to close. ")
+        sys.exit(1)
+
+
 def post(argv):
     ap = argparse.ArgumentParser(prog="ripples post", description="Mark a post on the time axis.")
     ap.add_argument("url")
@@ -102,6 +121,8 @@ def show(argv):
     if a.demo:
         projects, today, notes, fetched, jobs = demo.projects(), demo.TODAY, [], None, []
     else:
+        if not (a.text or a.json or a.png or a.command or os.path.exists(config.config_path())) and sys.stdin.isatty() and sys.stdout.isatty():
+            first_time()
         names, jobs = config.load()
         store = Store(config.db_path())
         today = model.utc_day(time.time())
