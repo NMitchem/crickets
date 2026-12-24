@@ -1,0 +1,22 @@
+[project]
+name = "ripples"
+version = "0.1.0"
+description = "Did anyone look, install it, or star it? Your launch numbers and posts on one time axis, in the terminal"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["pillow>=11"]
+
+[project.scripts]
+ripples = "ripples.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
