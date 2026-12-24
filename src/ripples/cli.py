@@ -10,7 +10,7 @@
   ripples --json          everything recorded
   ripples --demo          invented data, to look around
 """
-import argparse, json, os, shlex, subprocess, sys, time, urllib.parse
+import argparse, json, os, shlex, shutil, subprocess, sys, textwrap, time, urllib.parse
 
 from . import config, demo, fetch, model
 from .net import Failed
@@ -45,9 +45,10 @@ def init(argv):
 
 def first_time():
     """Opened with a key before there is a config: offer to make one, and stay until any problem has been read."""
-    print("\nripples has nothing to follow yet.\n\n"
-          "It can list your public GitHub repositories with gh, and look up their packages on npm, PyPI, crates.io and\n"
-          "Packagist. After that, opening it also searches Hacker News, Lobsters and Stack Overflow for links to them.\n")
+    wide = min(90, shutil.get_terminal_size().columns - 2)
+    print("\nripples has nothing to follow yet.\n")
+    print(textwrap.fill("It can list your public GitHub repositories with gh, and look up their packages on npm, PyPI, crates.io and Packagist. "
+                        "After that, opening it also searches Hacker News, Lobsters and Stack Overflow for links to them.", wide) + "\n")
     try:
         if input("Set it up now? [Y/n] ").strip().lower() not in ("", "y", "yes"):
             sys.exit(0)
