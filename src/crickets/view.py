@@ -275,7 +275,7 @@ class App:
             self.listing(c, row, 1, half - 2, "Where they came from", froms, lists - 2)
             self.listing(c, row, half + 1, self.cols - 1, "What they opened", pages, lists - 2)
         if self.notes and row + lists < self.rows - 1:
-            c.write(self.rows - 2, 1, self.notes[0] + (f"  (and {len(self.notes) - 1} more: ripples notes)" if len(self.notes) > 1 else ""), DIM, room=self.cols - 2)
+            c.write(self.rows - 2, 1, self.notes[0] + (f"  (and {len(self.notes) - 1} more: crickets notes)" if len(self.notes) > 1 else ""), DIM, room=self.cols - 2)
 
     def totals(self, c, row):
         """Three big numbers. Clicking one shows it on the chart."""

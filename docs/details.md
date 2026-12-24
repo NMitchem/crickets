@@ -1,10 +1,10 @@
-# ripples: the details
+# crickets: the details
 
-Did anyone look, install it, or star it? ripples puts your launch numbers on one screen.
+Did anyone look, install it, or star it? crickets puts your launch numbers on one screen.
 
 ![Invented launch numbers: three big totals, a chart where every small square is one visit in its project's color, with posts marked on it, and a table with each project's trend and numbers](../assets/demo.png)
 
-*Invented numbers: `ripples --demo`.*
+*Invented numbers: `crickets --demo`.*
 
 - **Every square is one real visit**, download or star, in the color of its project. With very many, a square stands for a few,
   and it says so.
@@ -20,7 +20,7 @@ the chart to it, and "All projects" to come back.
 
 ```sh
 brew install uv
-uv tool install git+https://github.com/NMitchem/ripples
+uv tool install git+https://github.com/NMitchem/crickets
 ```
 
 The picture needs a terminal that can show pictures. I use it in [Rex](https://www.superlogical.com/rex). Ghostty, kitty and
@@ -29,8 +29,8 @@ WezTerm have the same graphics protocol, but I haven't tested them. `--text` and
 ## Set up
 
 ```sh
-ripples               # the first time: press Enter to follow your GitHub repositories (needs gh)
-ripples init          # or have it propose a config with packages too, and edit it
+crickets               # the first time: press Enter to follow your GitHub repositories (needs gh)
+crickets init          # or have it propose a config with packages too, and edit it
 ```
 
 `init` adds an npm, PyPI, crates.io or Packagist package only if the published package links back to your repository.
@@ -39,27 +39,27 @@ It fetches only when you run it: on open if the numbers are over an hour old, an
 background or on a schedule. **GitHub keeps traffic for 14 days**, so run it at least that often or those days are gone.
 
 ```sh
-ripples post URL "Title"      # a post it can't find itself (--date, --project)
-ripples unpost URL
-ripples --text                # a short summary for your agent
-ripples --json                # every number, day and post
-ripples notes                 # what failed last time
+crickets post URL "Title"      # a post it can't find itself (--date, --project)
+crickets unpost URL
+crickets --text                # a short summary for your agent
+crickets --json                # every number, day and post
+crickets notes                 # what failed last time
 ```
 
 In Rex, for a palette action and a key:
 
 ```sh
-git clone https://github.com/NMitchem/ripples ~/.config/rex/plugins/ripples
+git clone https://github.com/NMitchem/crickets ~/.config/rex/plugins/crickets
 ```
 
 ```lua
 -- ~/.config/rex/init.lua, then run: rex config reload
-require("plugins.ripples").setup{ key = "cmd+shift+l" }
+require("plugins.crickets").setup{ key = "cmd+shift+l" }
 ```
 
 ## The config
 
-`~/.config/ripples/config.toml`. One `[[project]]` per thing; each source takes a name, a list of names, or a table.
+`~/.config/crickets/config.toml`. One `[[project]]` per thing; each source takes a name, a list of names, or a table.
 
 ```toml
 [[project]]
@@ -122,7 +122,7 @@ name = "site"
 vercel = "vercel-project-name"    # uses your vercel login
 ```
 
-Grafana takes any Prometheus or Loki query, so any number you have can be a line on the chart. ripples asks for one point per day.
+Grafana takes any Prometheus or Loki query, so any number you have can be a line on the chart. crickets asks for one point per day.
 
 ## What the numbers are worth
 
@@ -136,7 +136,7 @@ Grafana takes any Prometheus or Loki query, so any number you have can be a line
 
 ## Add a source
 
-One file in `src/ripples/sources/`. The file's name is the config key.
+One file in `src/crickets/sources/`. The file's name is the config key.
 
 ```python
 """All-time downloads of a thing."""
@@ -157,7 +157,7 @@ without adding one. Errors and time limits are handled for you.
 ## Not included
 
 App Store Connect (sales and downloads), Search Console, Medium (no usable API), Reddit, Bluesky and X. Lobsters has no
-search by URL, so a link is found only while it is among the newest for its domain: add older ones with `ripples post`.
+search by URL, so a link is found only while it is among the newest for its domain: add older ones with `crickets post`.
 
 ## Tested how
 
@@ -169,6 +169,6 @@ from documented response shapes and have not been run against a real account.**
 
 [velocirepo](https://github.com/posit-dev/velocirepo) collects GitHub, PyPI, CRAN, Homebrew, Plausible, Open VSX and
 YouTube numbers into files you can query with SQL. Use it if you want the data for your own analysis, or need CRAN or
-YouTube. ripples is for looking at it, with posts on the same axis.
+YouTube. crickets is for looking at it, with posts on the same axis.
 
 MIT license.

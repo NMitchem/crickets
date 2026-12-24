@@ -1,7 +1,7 @@
 [project]
-name = "ripples"
+name = "crickets"
 version = "0.1.0"
-description = "See if anyone uses your open source projects: GitHub stars, traffic and downloads from npm, PyPI, crates.io and Homebrew on one screen. A Rex plugin."
+description = "You launched. Did anyone notice? See if anyone uses your open source projects: GitHub stars, traffic and downloads from npm, PyPI, crates.io and Homebrew on one screen. For the terminal and Rex."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 dependencies = ["pillow>=11"]
 
 [project.scripts]
-ripples = "ripples.cli:main"
+crickets = "crickets.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

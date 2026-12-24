@@ -1,4 +1,4 @@
-"""The config file, and `ripples init`, which writes a first one from your public repositories."""
+"""The config file, and `crickets init`, which writes a first one from your public repositories."""
 import base64, json, os, re, tomllib, urllib.parse
 from typing import NamedTuple
 
@@ -23,11 +23,11 @@ class Bad(Exception):
 
 
 def home(kind):
-    """The config or data folder. $RIPPLES_HOME moves both, which keeps tests away from the real ones."""
-    if os.environ.get("RIPPLES_HOME"):
-        return os.environ["RIPPLES_HOME"]
+    """The config or data folder. $CRICKETS_HOME moves both, which keeps tests away from the real ones."""
+    if os.environ.get("CRICKETS_HOME"):
+        return os.environ["CRICKETS_HOME"]
     env, default = {"config": ("XDG_CONFIG_HOME", "~/.config"), "data": ("XDG_DATA_HOME", "~/.local/share")}[kind]
-    return os.path.join(os.environ.get(env) or os.path.expanduser(default), "ripples")
+    return os.path.join(os.environ.get(env) or os.path.expanduser(default), "crickets")
 
 
 def config_path():
@@ -35,7 +35,7 @@ def config_path():
 
 
 def db_path():
-    return os.path.join(home("data"), "ripples.db")
+    return os.path.join(home("data"), "crickets.db")
 
 
 def load(path=None):
@@ -44,7 +44,7 @@ def load(path=None):
         with open(path, "rb") as f:
             return parse(tomllib.load(f))
     except FileNotFoundError:
-        raise Bad(f"No config yet. Run `ripples init` to make one at {path}, or `ripples --demo` to look around.")
+        raise Bad(f"No config yet. Run `crickets init` to make one at {path}, or `crickets --demo` to look around.")
     except tomllib.TOMLDecodeError as e:
         raise Bad(f"{path}: {e}")
 
@@ -158,7 +158,7 @@ def propose(repos=(), net=None, only_github=False):
             found.append({"nameWithOwner": repo, "homepageUrl": r.stdout.strip() if r.returncode == 0 else ""})
     else:
         found, total = my_repos(net)
-    out = ["# ripples: one [[project]] for each thing you want to follow. Delete what you don't want.",
+    out = ["# crickets: one [[project]] for each thing you want to follow. Delete what you don't want.",
            "# The README lists every source. Keys are never written here: name an environment variable or a keychain item."]
     if total > len(found):
         out.append(f"# These are the {len(found)} most starred of your {total} public repositories.")

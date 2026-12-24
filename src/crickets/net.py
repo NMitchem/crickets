@@ -3,7 +3,7 @@ import json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.reque
 
 from .model import utc_day
 
-AGENT = "ripples/0.1"
+AGENT = "crickets/0.1"
 TIMEOUT = 15
 
 

@@ -1,4 +1,4 @@
-"""Invented numbers for `ripples --demo` and the picture in the README. No real project or person."""
+"""Invented numbers for `crickets --demo` and the picture in the README. No real project or person."""
 import math
 
 from .model import Post, Project, Row, days, series, shift

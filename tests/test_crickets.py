@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from ripples import cli, config, demo, fetch, model, sources, view
-from ripples.config import Job
-from ripples.model import Post, Row, Series
-from ripples.net import Failed, Net, NotFound, RateLimited
-from ripples.store import Store
-from ripples.view import App
+from crickets import cli, config, demo, fetch, model, sources, view
+from crickets.config import Job
+from crickets.model import Post, Row, Series
+from crickets.net import Failed, Net, NotFound, RateLimited
+from crickets.store import Store
+from crickets.view import App
 
 TODAY = "2026-03-20"
 DATA = Path(__file__).parent / "data"
@@ -334,8 +334,8 @@ def test_starting_with_github_only_asks_nobody_else():
 
 
 def test_json_text_and_post_from_the_command_line(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("RIPPLES_HOME", str(tmp_path))
-    with pytest.raises(SystemExit, match="ripples init"):
+    monkeypatch.setenv("CRICKETS_HOME", str(tmp_path))
+    with pytest.raises(SystemExit, match="crickets init"):
         cli.main(["--text"])
     (tmp_path / "config.toml").write_text('[[project]]\nname = "t"\nnpm = "t"\n')
     cli.main(["post", "https://news.ycombinator.com/item?id=1", "Hello", "--date", "2026-03-01T23:00-05:00"])
@@ -481,8 +481,8 @@ def test_new_since_last_look():
 
 
 def test_the_first_time_it_offers_to_set_itself_up(monkeypatch, tmp_path, capsys):
-    from ripples import cli, config
-    from ripples.net import Failed
+    from crickets import cli, config
+    from crickets.net import Failed
     path = tmp_path / "c" / "config.toml"
     monkeypatch.setattr(config, "config_path", lambda: str(path))
     monkeypatch.delenv("VISUAL", raising=False)

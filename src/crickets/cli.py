@@ -1,14 +1,14 @@
-"""ripples: did anyone look, install it, or star it?
+"""crickets: did anyone look, install it, or star it?
 
-  ripples                 the picture (fetches first if the numbers are over an hour old)
-  ripples init            write a config from your public repositories
-  ripples post URL TITLE  mark a post by hand (--date, --project)
-  ripples unpost URL      take one off
-  ripples fetch           fetch now and say what failed
-  ripples notes           what failed last time
-  ripples --text          a short summary, for agents (the default when the output isn't a terminal)
-  ripples --json          everything recorded
-  ripples --demo          invented data, to look around
+  crickets                 the picture (fetches first if the numbers are over an hour old)
+  crickets init            write a config from your public repositories
+  crickets post URL TITLE  mark a post by hand (--date, --project)
+  crickets unpost URL      take one off
+  crickets fetch           fetch now and say what failed
+  crickets notes           what failed last time
+  crickets --text          a short summary, for agents (the default when the output isn't a terminal)
+  crickets --json          everything recorded
+  crickets --demo          invented data, to look around
 """
 import argparse, json, os, shlex, shutil, subprocess, sys, textwrap, threading, time, urllib.parse
 
@@ -21,13 +21,13 @@ STALE = 3600
 
 
 def init(argv):
-    ap = argparse.ArgumentParser(prog="ripples init", description="Write a first config from your public repositories, using your gh login.")
+    ap = argparse.ArgumentParser(prog="crickets init", description="Write a first config from your public repositories, using your gh login.")
     ap.add_argument("repos", nargs="*", metavar="owner/name", help="these repositories instead of your most starred")
     ap.add_argument("--print", action="store_true", help="show the config without writing it")
     a = ap.parse_args(argv)
     path = config.config_path()
     if os.path.exists(path) and not a.print:
-        sys.exit(f"{path} already exists. Edit it, or run `ripples init --print` to see what would be proposed now.")
+        sys.exit(f"{path} already exists. Edit it, or run `crickets init --print` to see what would be proposed now.")
     text = config.propose(a.repos)
     if a.print:
         print(text, end="")
@@ -40,14 +40,14 @@ def init(argv):
         subprocess.run([*shlex.split(editor), path])
     else:
         print(text)
-    print(f"Wrote {path}. Run `ripples` to fetch and look.")
+    print(f"Wrote {path}. Run `crickets` to fetch and look.")
 
 
 def first_time():
     """Opened with a key before there is a config: one question, then the numbers. Stays until any problem has been read."""
     wide = min(90, shutil.get_terminal_size().columns - 2)
     say = lambda key, text: print(f"  {key:<7}" + textwrap.fill(text, wide - 9).replace("\n", "\n" + " " * 9))
-    print("\nripples has nothing to follow yet.\n")
+    print("\ncrickets has nothing to follow yet.\n")
     say("Enter", "Start with GitHub: views, clones and stars of your most starred public repositories, through your gh login.")
     say("a", "Also look up their packages on npm, PyPI, crates.io and Packagist, and search Hacker News, Lobsters and Stack Overflow for links to them.")
     say("q", "Close.")
@@ -69,7 +69,7 @@ def first_time():
 
 
 def post(argv):
-    ap = argparse.ArgumentParser(prog="ripples post", description="Mark a post on the time axis.")
+    ap = argparse.ArgumentParser(prog="crickets post", description="Mark a post on the time axis.")
     ap.add_argument("url")
     ap.add_argument("title")
     ap.add_argument("--date", help="when it went out, such as 2026-05-01 or 2026-05-01T21:00-07:00 (default: now)")
@@ -101,7 +101,7 @@ def main(argv=None):
             return post(argv[1:])
         if argv[:1] == ["unpost"]:
             if len(argv) != 2:
-                sys.exit("usage: ripples unpost URL")
+                sys.exit("usage: crickets unpost URL")
             print("Removed" if Store(config.db_path()).remove_post(argv[1]) else "No post with that URL")
             return
         return show(argv)
@@ -112,7 +112,7 @@ def main(argv=None):
 
 
 def show(argv):
-    ap = argparse.ArgumentParser(prog="ripples", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="crickets", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", choices=["fetch", "notes"])
     ap.add_argument("--json", action="store_true", help="everything recorded, as JSON")
     ap.add_argument("--text", action="store_true", help="a short summary")
@@ -200,6 +200,6 @@ def show(argv):
         return True
 
     if not screen.run(view, wake, tick):
-        sys.exit("ripples needs a terminal that can show pictures (the kitty graphics protocol), such as Rex, Ghostty, kitty or WezTerm. Or use --text.")
+        sys.exit("crickets needs a terminal that can show pictures (the kitty graphics protocol), such as Rex, Ghostty, kitty or WezTerm. Or use --text.")
     if store and any(p.series or p.posts for p in view.projects):
         store.set("seen", model.snapshot(view.projects))
