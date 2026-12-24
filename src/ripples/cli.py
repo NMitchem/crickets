@@ -119,7 +119,7 @@ def show(argv):
     ap.add_argument("--no-fetch", action="store_true", help="only show what is already recorded")
     ap.add_argument("--demo", action="store_true", help="invented data")
     ap.add_argument("--png", metavar="FILE", help="save the picture instead of showing it")
-    ap.add_argument("--size", default="106x54", help="for --png, in columns and rows (default 106x54)")
+    ap.add_argument("--size", default="90x60", help="for --png, in columns and rows (default 90x60)")
     ap.add_argument("--project", help="for --png and the picture: start on this project")
     a = ap.parse_args(argv)
     store = None
@@ -159,7 +159,7 @@ def show(argv):
         found = [i for i, p in enumerate(projects) if p.name == a.project]
         if not found:
             sys.exit(f"There is no project called {a.project}")
-        view.chosen, view.open = found[0], True
+        view.inside = a.project
     if a.png:
         view.resize(*map(int, a.size.split("x")), (14, 28))
         view.draw().picture().save(a.png, optimize=True)

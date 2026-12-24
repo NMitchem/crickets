@@ -1,5 +1,5 @@
 """A pane: shapes in pixels, with words over them in the terminal's own font."""
-import unicodedata
+import functools, unicodedata
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -49,6 +49,16 @@ def mix(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
+@functools.lru_cache(8)
+def display(size):
+    for path, index in (("/System/Library/Fonts/HelveticaNeue.ttc", 1), ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0)):
+        try:
+            return ImageFont.truetype(path, size, index=index)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
 class Canvas:
     def __init__(self, cols, rows, cell):
         self.cols, self.rows, self.cell = cols, rows, cell
@@ -87,6 +97,12 @@ class Canvas:
                 self.g.rounded_rectangle(at, r, fill, line, wide)
             else:
                 self.g.rectangle(at, fill, line, wide)
+
+    def big(self, x, y, text, size, color=INK):
+        """A number too large for the terminal's own letters. Returns its width."""
+        f = display(round(size))
+        self.g.text((x, y), text, color, f, anchor="lt")
+        return self.g.textlength(text, f)
 
     def key(self, row, col, color, hollow=False):
         """A small square that stands for a color, in the space of one character and a half."""

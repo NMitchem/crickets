@@ -347,8 +347,8 @@ def test_json_text_and_post_from_the_command_line(tmp_path, monkeypatch, capsys)
     assert "counts bots" in capsys.readouterr().out
 
 
-def app(cols=106, rows=63, **kw):
-    got = App(demo.projects(), demo.TODAY, **kw)
+def app(cols=106, rows=63, projects=None, **kw):
+    got = App(projects or demo.projects(), demo.TODAY, **kw)
     got.resize(cols, rows, (14, 28))
     got.draw()
     return got
@@ -366,65 +366,110 @@ def middle(a, value):
     return (x0 + x1) / 2, (y0 + y1) / 2
 
 
-@pytest.mark.parametrize("size", [(106, 63), (68, 50), (200, 40), (80, 24), (40, 12), (12, 4)])
+@pytest.mark.parametrize("size", [(90, 66), (106, 63), (68, 50), (200, 40), (80, 24), (40, 12), (12, 4)])
 def test_it_draws_at_any_size(size):
     a = app(*size)
-    for name in ("3", "enter", "1", "2", "3", "right", "right", "right"):
+    for name in ("3", "down", "enter", "1", "right", "2", "right", "3", "down", "escape", "left"):
         a.key(name)
         c = a.draw()
         assert c.im.size == (size[0] * 14, size[1] * 28)
         assert all(0 <= r < size[1] and 0 <= col < size[0] for r, col in c.cells)
 
 
-def test_every_project_has_the_same_scale():
-    """A column's height is its number, counted in squares that stand for the same in every lane."""
+def squares(a, color, spot):
+    """Pixels of a color in a spot on the picture."""
+    x0, y0, x1, y1, _ = next(s for s in a.canvas.spots if s[4] == spot)
+    return sum(a.canvas.im.getpixel((x, y)) == color for y in range(round(y0), round(y1)) for x in range(round(x0), round(x1)))
+
+
+def test_every_visit_is_a_square():
+    limpet = demo.projects()[3]
+    a = app(projects=[limpet])
+    day = model.shift(demo.TODAY, -5)
+    assert "Each square is one visit." in words(a)
+    one = squares(a, view.COLORS[0], ("square", "limpet", model.shift(demo.TODAY, -11)))
+    assert one > 100 and round(squares(a, view.COLORS[0], ("square", "limpet", day)) / one) == 17
+
+
+@pytest.mark.parametrize("most, wide, high", [(35, 80, 700), (711, 36, 900), (1, 80, 700), (250_000, 30, 400), (0, 3, 10)])
+def test_the_highest_column_always_fits(most, wide, high):
+    unit, across, size = app().squares(most or 1, wide, high, 6)
+    assert -(-(most or 1) // unit) <= across * int(high / size + 1e-6) and across * size <= wide + 1e-6 or size == 1
+
+
+def test_the_first_screen_says_it_in_words():
+    text = " ".join(words(app()).split())
+    for part in ("1,330 GitHub views, up from 60", "visits in 30 days", "downloads in 30 days", "stars in all", "Show HN: Tidepool", "a day now", "Where they came from", "Hacker News", "click: go in"):
+        assert part in text, part
+
+
+def test_the_numbers_cover_the_days_on_the_chart():
     a = app()
-    each = [int(n.replace(",", "")) for n in re.findall(r"up to ([\d,]+) a square", words(a))]
-    days = model.days(model.shift(demo.TODAY, -29), demo.TODAY)
-    lanes = [view.Lane(p, days) for p in a.projects]
-    (_, _, step, across, size), scale, _ = a.heights(lanes, 45, a.frame(*a.sides(), 30))
-    found = 0
-    for lane in lanes[:2]:
-        for color, values, n in ((view.LOOKED, lane.up, each[0]), (view.TOOK, lane.down, each[1])):
-            for day in (days[3], days[15], days[25]):
-                x0, y0, x1, y1, _ = next(s for s in a.canvas.spots if s[4] == ("day", lane.project.name, day))
-                tall = sum(a.canvas.im.getpixel((round(x0) + 2, y)) == color for y in range(int(y0), int(y1)))
-                squares = -(-values[day] // n)
-                rows = -(-squares // across)
-                assert rows * (size - 1) - 40 <= tall <= rows * (size - 1), (lane.project.name, day)       # a star may cover the first ones
-                found += rows > 0
-    assert found == 12
+    first, last = a.frame()[0][0], a.frame()[-1][1]
+    assert len(a.frame()) == 30
+    total = sum(s.total("visits", first, last) or 0 for s in a.sides)
+    assert sum(s.total("visits", x, y) or 0 for s in a.sides for x, y in a.frame()) == total
+    a.press(*middle(a, ("span", 365)))
+    a.draw()
+    assert a.frame()[0][0] < first and "visits in 45 days" in words(a)
 
 
 def test_what_the_mouse_finds():
     opened = []
     a = app(open_url=opened.append)
     day = model.shift(demo.TODAY, -6)
-    assert a.move(*middle(a, ("day", "tidepool", day))) and not a.move(*middle(a, ("day", "tidepool", day)))
+    assert a.move(*middle(a, ("square", "tidepool", day))) and not a.move(*middle(a, ("square", "tidepool", day)))
     a.draw()
-    assert "GitHub views" in words(a) and "Saturday 14 Mar" in words(a) and "Lobsters: Tidepool 2.0" in words(a)
-    a.press(*middle(a, ("day", "kelp", day)))
-    assert a.open and a.chosen == 1
+    assert "Saturday 14 March: 711 visits (tidepool 664" in words(a) and "On Saturday 14 March" in words(a)
+    a.press(*middle(a, ("row", "kelp")))
+    assert a.inside == "kelp"
     a.draw()
     post = a.projects[1].posts[0]
     a.press(*middle(a, ("post", post.url)))
-    assert opened == [post.url]
-    a.key("escape")
-    assert not a.open and not a.done
+    a.key("o")
+    a.move(1, 1)
+    a.hover = None
+    a.key("o")
+    assert opened == [post.url, post.url, "https://github.com/example/kelp"]
+    a.press(*middle(a, ("back",)))
+    assert a.inside is None
+    a.draw()
+    a.press(*middle(a, ("lane", "stars")))
+    a.draw()
+    assert a.lane == "stars" and "Each square is one star." in words(a)
     a.key("escape")
     assert a.done
 
 
-def test_a_day_nobody_recorded_has_no_water():
+def test_the_page_shows_what_followed_each_post():
     a = app()
-    x, _ = middle(a, ("day", "limpet", model.shift(demo.TODAY, -20)))
-    _, y0, _, y1, _ = next(s for s in a.canvas.spots if s[4] == ("day", "limpet", model.shift(demo.TODAY, -20)))
-    x2, _ = middle(a, ("day", "limpet", model.shift(demo.TODAY, -10)))
-    column = lambda x: {a.canvas.im.getpixel((int(x), y)) for y in range(int(y0), int(y1))}
-    assert (74, 74, 78) not in column(x) and (74, 74, 78) in column(x2)
-    a.move(x, (y0 + y1) / 2)
+    a.go("tidepool")
     a.draw()
-    assert words(a).count("not recorded") >= 2
+    text = words(a)
+    assert "14 Mar, Lobsters: Tidepool 2.0: offline predictions" in text and "visits 60 → 1,330   downloads 299 → 976" in text and "All projects › tidepool" in text
+
+
+def test_a_day_nobody_recorded_is_not_a_zero():
+    a = app(projects=[demo.projects()[2]])
+    a.lane = "installs"
+    a.draw()
+    gap = model.shift(demo.TODAY, -14)
+    assert "?" in words(a)
+    a.move(*middle(a, ("day", gap)))
+    a.draw()
+    assert "not recorded" in words(a)
+
+
+def test_paces_are_compared_in_words():
+    assert [view.times(x, 2) for x in (4, 6, 8, 20, 2.6, 1)] == ["twice as many", "three times as many", "four times as many", "10 times as many", "up from 2", "down from 2"]
+    assert view.times(3, 0) == "up from none"
+    days = {model.shift(demo.TODAY, -i): 2 for i in range(1, 5)}
+    assert view.compare(days, demo.TODAY) is None           # four days are too few to say anything
+
+
+def test_a_page_is_named_in_words():
+    assert [view.place(x) for x in ("/me/shop", "/me/shop/issues/9", "/me/shop/blob/main/docs/GUIDE.md", "/me/shop/releases/tag/v2", "/me/shop/pulls", "/pricing")] == \
+        ["shop", "shop, issue 9", "shop, GUIDE.md", "shop, release v2", "shop, pull requests", "/pricing"]
 
 
 def test_new_since_last_look():

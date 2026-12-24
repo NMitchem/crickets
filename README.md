@@ -1,17 +1,20 @@
 # ripples
 
-Did anyone look, install it, or star it? ripples keeps your launch numbers in one place and marks your posts on the same
-time axis, so you see the post, then the visits, then the installs, then the stars.
+Did anyone look, install it, or star it? ripples puts your launch numbers on one screen.
 
-![Four invented projects, each a line of water: visits stand above it, downloads hang below it, new stars float on it, and two posts drop in just before the big waves](assets/demo.png)
+![Invented launch numbers: three big totals, a chart where every small square is one visit in its project's color, with posts marked on it, and a table with each project's trend and numbers](assets/demo.png)
 
 *Invented numbers: `ripples --demo`.*
 
-Each project is a line of water. Visits stand above it, downloads hang below it, new stars float on it, and a post is a pin
-that drops in. Every project has the same scale, so a big wave is a big wave. Where there is no line, nothing was recorded.
+- **Every square is one real visit**, download or star, in the color of its project. With very many, a square stands for a few,
+  and it says so.
+- **Your posts are marked on the same days**, so you see the post, then the visits. It says what came *after* a post, not what the
+  post caused.
+- **The table says the same in words and numbers:** "14 a day now, up from 5".
+- **Below it, where people came from and what they opened.**
 
-Hover a day for its numbers. Click a project for its page: each post with the three days before and after it, and where
-visits came from. It says what came *after* a post, not what the post caused.
+**Point** at a day or a project, and everything else on the screen follows. **Click** a project to go in, a big number to switch
+the chart to it, and "All projects" to come back.
 
 ## Install
 

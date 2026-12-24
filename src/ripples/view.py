@@ -1,79 +1,203 @@
-"""The picture: each project is a line of water. People who looked are above it, people who installed are below it,
-stars float on it, and a post is a pin that drops in. Every project is drawn to the same scale."""
-import math, time
+"""The picture: one chart where every square is a real visit, download or star, and under it a table that says the same in
+numbers. Colors are projects, everywhere. It never touches the terminal, the network or the disk."""
+import datetime as dt, math, re, time
 
 from . import model
-from .canvas import AQUA, BACK, BLUE, DIM, INK, LINE, SOFT, YELLOW, Canvas, fit, length, mix, wrap
+from .canvas import AQUA, BACK, BLUE, DIM, GREEN, INK, LINE, ORANGE, PINK, RED, SOFT, VIOLET, YELLOW, Canvas, fit, length, mix, wrap
 
+COLORS = [BLUE, ORANGE, AQUA, YELLOW, PINK, GREEN, VIOLET, RED]
+GREY, GOOD = (122, 122, 122), (92, 178, 255)
+LANES = {"visits": "visit", "installs": "download", "stars": "star"}
 SPANS = {"1": 30, "2": 90, "3": 365}
-NICE = [n * 10 ** p for p in range(9) for n in (1, 2, 5)]
-LOOKED, TOOK, STARRED = BLUE, AQUA, YELLOW
-FOOT = 7                                                    # rows at the bottom for what the mouse is on
+UNITS = [n * 10 ** p for p in range(9) for n in (1, 2, 5)]
 
 
 def pick(series, lane):
     return next((s for s in model.charts(series) if model.lane(s.metric) == lane), None)
 
 
-def by_day(s, days):
+def by_day(s):
     """{day: how many} for the days that are known. A total only says something for a day after another recorded one."""
     if s is None:
         return {}
     if s.kind == "daily":
-        return {d: s.values[d] for d in days if d in s.values}
-    return {d: s.change(d) for d in days if s.change(d) is not None}
+        return dict(s.values)
+    return {d: max(0, s.change(d)) for d in s.values if s.change(d) is not None}
 
 
-def thing(s):
-    """What one of these is, short: "GitHub views", "npm downloads"."""
-    return s.title.split(",")[0] if s else ""
+def many(v, word):
+    return f"{model.number(v)} {word}{'' if v == 1 else 's'}"
 
 
-class Lane:
-    """One project's numbers for the days on screen."""
+def day_name(day):
+    d = dt.date.fromisoformat(day)
+    return f"{d:%A} {d.day} {d:%B}"
 
-    def __init__(self, project, days, looked=None, took=None):
-        self.project = project
-        self.looked = looked or pick(project.series, "visits")
-        self.took = took or pick(project.series, "installs")
-        self.starred = pick(project.series, "stars")
-        self.up, self.down, self.stars = (by_day(s, days) for s in (self.looked, self.took, self.starred))
-        self.posts = sorted((p for p in project.posts if days[0] <= p.date[:10] <= days[-1]), key=lambda p: p.date)
+
+def times(now, before):
+    """How two paces compare, in words."""
+    if not before:
+        return "up from none"
+    r = now / before
+    for low, high, said in ((1.9, 2.25, "twice"), (2.7, 3.3, "three times"), (3.7, 4.4, "four times")):
+        if low <= r <= high:
+            return f"{said} as many"
+    return f"{r:.0f} times as many" if r > 4.4 else f"{'up' if r > 1 else 'down'} from {pace(before)}"
+
+
+def pace(v):
+    return f"{v:.0f}" if v >= 10 else f"{v:.1f}".removesuffix(".0")
+
+
+def compare(days, today):
+    """(a day in the last seven recorded days, a day in up to seven before), or None if there are too few to compare."""
+    known = sorted(d for d in days if d < today)
+    if not known or known[-1] < model.shift(today, -4):
+        return None
+    end = known[-1]
+    now = [days[d] for d in known if d > model.shift(end, -7)]
+    before = [days[d] for d in known if model.shift(end, -14) < d <= model.shift(end, -7)]
+    return (sum(now) / len(now), sum(before) / len(before)) if len(now) >= 5 and len(before) >= 4 else None
+
+
+def place(page):
+    """A page's address as words: "/me/shop/issues/9" is "shop, issue 9"."""
+    p = page.strip("/").split("/")
+    if len(p) < 2 or "." in p[0]:
+        return page
+    repo, rest = p[1], p[2:]
+    if not rest:
+        return repo
+    if rest[0] in ("blob", "tree") and len(rest) > 2:
+        return f"{repo}, {rest[-1]}"
+    if len(rest) > 1 and rest[0] in ("issues", "pull", "discussions"):
+        return f"{repo}, {dict(issues='issue', pull='pull request', discussions='discussion')[rest[0]]} {rest[1]}"
+    named = {"tree": "files", "commit": "a commit", "releases": "release " + rest[-1] if "tag" in rest else "releases", "pulls": "pull requests"}
+    return f"{repo}, {named.get(rest[0], rest[0])}"
+
+
+class Side:
+    """One project and what is known about it."""
+
+    def __init__(self, project, color, today):
+        self.project, self.name, self.color, self.today = project, project.name, color, today
+        self.series = {lane: pick(project.series, lane) for lane in LANES}
+        self.days = {lane: by_day(s) for lane, s in self.series.items()}
+        self.now = model.stars_now(project.series)
+
+    def total(self, lane, first="", last="9"):
+        got = [v for d, v in self.days[lane].items() if first <= d <= last]
+        return sum(got) if got else None
+
+    def says(self, lane):
+        """One plain sentence for the table."""
+        days, word = self.days[lane], LANES[lane]
+        if lane == "stars":
+            got = [d for d, v in days.items() if v]
+            return f"newest star {model.nice_day(max(got))}" if got else "no stars yet"
+        if not any(days.values()):
+            return f"no {word}s"
+        two = compare(days, self.today)
+        if two and two[0] >= 1 and abs(two[0] - two[1]) >= max(0.5, 0.2 * two[1]):
+            return f"{pace(two[0])} a day now, {times(*two)}"
+        top = max(days, key=lambda d: (days[d], d))
+        return f"busiest {model.nice_day(top)}, with {many(days[top], word)}" if days[top] > 2 else f"{many(sum(days.values()), word)} in all"
+
+    def grew(self):
+        """(how much, a sentence) if visits clearly rose, or None."""
+        two = compare(self.days["visits"], self.today)
+        if two and two[0] >= 1 and two[0] >= 1.2 * two[1]:
+            much = times(*two)
+            return two[0] - two[1], f"{self.name} gets {pace(two[0])} visits a day now, {much}" + (" as the week before" if much.endswith("many") else " the week before")
+
+    def named(self, kind):
+        """{words: how many} for where visitors came from ("referrer:") or what they opened ("page:")."""
+        out = {}
+        for s in self.project.series:
+            if s.metric.startswith(kind):
+                name = s.metric.split(":", 1)[1]
+                name = place(name) if kind == "page:" else {"github.com": "GitHub", "news.ycombinator.com": "Hacker News"}.get(name, name)
+                out[name] = out.get(name, 0) + s.latest()[1]
+        return out
 
 
 class App:
     def __init__(self, projects, today, notes=(), news=(), fetched=None, can_fetch=True, open_url=lambda url: None, note=""):
-        self.projects, self.today, self.notes, self.news = projects, today, list(notes), list(news)
+        self.today, self.notes, self.news = today, list(notes), list(news)
         self.fetched, self.can_fetch, self.open_url, self.note = fetched, can_fetch, open_url, note
-        self.chosen, self.span, self.hover, self.first = 0, 30, None, 0
-        self.open = len(projects) == 1
+        self.lane, self.spans, self.hover, self.inside, self.marked = "visits", {}, None, None, None
         self.done = self.wants_fetch = self.fetching = False
         self.canvas = None
-        self.resize(106, 60, (8, 16))
+        self.projects = projects
+        if len(projects) == 1:
+            self.inside = projects[0].name
+        self.resize(90, 60, (8, 16))
 
-    # ---- drawing
+    @property
+    def projects(self):
+        return self._projects
+
+    @projects.setter
+    def projects(self, projects):
+        self._projects = projects
+        self.sides = [Side(p, COLORS[i] if i < len(COLORS) else GREY, self.today) for i, p in enumerate(projects)]
+
+    # ---- what is on screen
 
     def resize(self, cols, rows, cell):
         self.cols, self.rows, self.cell = cols, rows, cell
+
+    def shown(self):
+        return [s for s in self.sides if self.inside in (None, s.name)]
+
+    def ranked(self):
+        """Projects with anything to show, the most first."""
+        size = lambda s: (s.total(self.lane) or 0, sum(s.total(x) or 0 for x in LANES))
+        return sorted((s for s in self.sides if any(s.total(x) for x in LANES) or s.now), key=size, reverse=True)
+
+    def frame(self, lane=None):
+        """The days on the chart as [(first, last)]: single days, or weeks when there are many."""
+        lane = lane or self.lane
+        days = sorted({d for s in self.shown() for d in s.days[lane]})
+        if not days:
+            return []
+        end = days[-1]
+        if lane == "stars" or self.spans.get(lane):
+            some = [d for s in self.shown() for d, v in s.days[lane].items() if v]
+            start = min(some, default=model.shift(end, -13))
+        else:
+            start = days[0]
+        span = self.spans.get(lane, 365 if lane == "stars" else 30)
+        start = max(model.shift(end, 1 - span), min(start, model.shift(end, -6)))
+        n = len(model.days(start, end))
+        if n <= 45:
+            return [(d, d) for d in model.days(start, end)]
+        return [(model.shift(end, -7 * i - 6), model.shift(end, -7 * i)) for i in range(-(-n // 7) - 1, -1, -1)]
+
+    def lit(self, name):
+        """Whether a project keeps its color while the mouse is somewhere."""
+        on = self.hover and self.hover[0] in ("row", "square") and self.hover[1] or self.marked
+        return not on or on == name
+
+    def on_day(self):
+        return self.hover[2] if self.hover and self.hover[0] == "square" else self.hover[1] if self.hover and self.hover[0] == "day" else None
+
+    # ---- drawing
 
     def draw(self):
         c = self.canvas = Canvas(self.cols, self.rows, self.cell)
         if not self.projects:
             c.write(self.rows // 2, 2, "Fetching your numbers…" if self.fetching else "Nothing recorded yet. Press r to fetch.", SOFT)
-        elif self.open:
-            self.page(c)
         else:
             self.board(c)
-        c.write(self.rows - 1, 1, self.keys(), DIM, room=self.cols - 2)
+        self.foot(c)
         return c
 
-    def keys(self):
-        out = ["click a post: read it"] if self.open else ["click a project: open"]
-        if self.open:
-            out += ["1 2 3: 30, 90, 365 days"] + (["←→: project", "Esc: all"] if len(self.projects) > 1 else [])
-        else:
-            out += ["↑↓: select"]
-        return "   ".join(out + (["r: fetch"] if self.can_fetch else []) + ["q: close"])
+    def foot(self, c):
+        one = self.inside is not None
+        out = ["click: go in"] if not one else ["Esc: back"] if len(self.sides) > 1 else []
+        out += ["o: open on the web"] + (["r: fetch"] if self.can_fetch else []) + ["q: quit"]
+        c.write(self.rows - 1, 1, "   ".join(out), DIM, room=self.cols - 2)
 
     def when(self):
         if self.fetching:
@@ -84,436 +208,419 @@ class App:
         return ("fetched just now" if ago < 90 else f"fetched {ago / 60:.0f} min ago" if ago < 5400
                 else f"fetched {ago / 3600:.0f} h ago" if ago < 129600 else f"fetched {ago / 86400:.0f} days ago")
 
-    def head(self, c, title, more=""):
-        """The one sentence worth reading, on as many as two rows. Returns the next free row."""
-        aside = c.right(0, self.cols - 1, self.when(), DIM) if self.when() else self.cols
-        col = c.write(0, 1, more + "  ", DIM) if more else 1
-        lines = wrap(title, aside - col - 2, 1)
-        if lines[0].endswith("…"):
-            lines = wrap(title, aside - col - 2, 2)
-        for i, line in enumerate(lines):
-            c.write(i, col if i == 0 else 1, line, INK, True, None if i else aside - col - 1)
-        row = len(lines)
-        if self.news:
-            c.write(row, 1, "Since you last looked: " + ", ".join(self.news), YELLOW)
-            row += 1
-        return row
-
-    def legend(self, c, row, scale, looked="visits", took="downloads or clones"):
-        each = lambda n, what: f"{what}, one a square" if n == 1 else f"{what}, up to {n:,} a square"
-        items = [(LOOKED, "above: " + each(scale[0], looked)), (TOOK, "below: " + each(scale[1], took)), (STARRED, "new stars")]
-        col = 1
-        for color, text in items:
-            if col > 1 and col + length(text) + 2 > self.cols - 1:
-                row, col = row + 1, 1
-            if color == STARRED:
-                r = self.cell[1] * 0.24
-                x, y = c.x(col) + r + 1, c.y(row + 0.5)
-                c.g.ellipse((x - r, y - r, x + r, y + r), color)
-                c.write(row, col + 2, text, SOFT)
-            else:
-                c.key(row, col, color)
-                c.write(row, col + 2, text, SOFT)
-            col += length(text) + 5
-        return row + 1
-
-    def sides(self):
-        """Columns for the names on the left and the numbers on the right."""
-        return (16, 24) if self.cols >= 92 else (13, 20) if self.cols >= 60 else (11, 0)
-
-    def frame(self, left, right, span):
-        """Where the days go: (days, x of the first, width of one, squares in a row, size of a square)."""
-        days = model.days(model.shift(self.today, 1 - span), self.today)
-        x0, x1 = self.canvas.x(left), self.canvas.x(self.cols - right)
-        step = (x1 - x0) / span
-        unit = self.cell[1] / 28
-        gap = 1 if unit < 1 else 2
-        across = max(1, round((step - gap) / (9 * unit)))
-        size = max(1, int((step - gap) / across))
-        return days, x0, step, across, size
-
-    def heights(self, lanes, room, frame):
-        """The same scale for all of them: the finest one that fits, then the biggest squares. (frame, (up, down), [(rows above, rows below)])."""
-        top, low = max((v for a in lanes for v in a.up.values()), default=0), max((v for a in lanes for v in a.down.values()), default=0)
-        days, x0, step, widest, _ = frame
-        gap, best = 1 if self.cell[1] < 28 else 2, None
-        fixed = sum(1 + self.labels(a) + 1 for a in lanes)
-
-        def rows(values, n, across, size):
-            return max(1, math.ceil(math.ceil(math.ceil(max(values.values(), default=0) / n) / across) * size / self.cell[1]))
-
-        for across in range(widest, 0, -1):
-            size = max(1, int((step - gap) / across))
-            for tall in range(24, 0, -1):                   # rows the tallest column may take
-                most, half = (max(1, int(max(1, t) * self.cell[1] / size)) * across for t in (tall, tall * 0.6))
-                scale = tuple(next(n for n in NICE if math.ceil(v / n) <= m) for v, m in ((top, most), (low, half)))
-                need = [(rows(a.up, scale[0], across, size), rows(a.down, scale[1], across, size)) for a in lanes]
-                if fixed + sum(u + d for u, d in need) <= room or tall == 1:
-                    break
-            if best and (scale[0] > best[1][0] or scale[1] > best[1][1] or size > self.cell[1] * 0.6 or fixed + sum(u + d for u, d in need) > room):
-                break
-            best = (days, x0, step, across, size), scale, need
-        return best
-
-    def labels(self, a):
-        """Rows for the names of the posts above a lane."""
-        return min(2, len(a.posts)) if self.cols >= 60 else 0
-
-    def lane(self, c, row, a, up, down, scale, frame, left, chosen=False, titles=True):
-        """One line of water, `up` rows above it and `down` below. Returns the row after it."""
-        days, x0, step, across, size = frame
-        rows_of_labels = self.labels(a) if titles else 0
-        water = row + rows_of_labels + up
-        y0, y1 = round(c.y(water)), round(c.y(water + 1))
-        most_stars = max(a.stars.values(), default=0)
-        for i, day in enumerate(days):
-            x = x0 + i * step
-            lit = self.hover and self.hover[1] == day and self.hover[0] == a.project.name
-            if lit:
-                c.box(round(x), c.y(row + rows_of_labels), round(x + step), c.y(water + 1 + down), (44, 44, 47))
-            for values, n, color, way in ((a.up, scale[0], LOOKED, -1), (a.down, scale[1], TOOK, 1)):
-                if day not in values:
-                    continue
-                edge = y0 if way < 0 else y1
-                c.box(round(x), edge - (1 if way < 0 else 0), round(x + step) + 1, edge + (0 if way < 0 else 1), (74, 74, 78))      # known days only
-                if day == self.today:
-                    color = mix(color, BACK, 0.45)                                      # not over yet
-                for k in range(math.ceil(max(0, values[day]) / n)):
-                    sx, sy = round(x) + 1 + k % across * size, k // across * size + 2
-                    top = edge - sy - size + 1 if way < 0 else edge + sy
-                    c.box(sx, top, sx + max(1, size - 1), top + max(1, size - 1), color)
-            c.spot(x, c.y(row + rows_of_labels), x + step, c.y(water + 1 + down), ("day", a.project.name, day))
-        for i, day in enumerate(days):
-            v = a.stars.get(day, 0)
-            if v > 0:                                       # area says how many, from one to the most any day had
-                r = max(self.cell[1] * 0.12, self.cell[1] * 0.62 * math.sqrt(v / max(most_stars, 12)))
-                x, y = x0 + (i + 0.5) * step, (y0 + y1) / 2
-                c.g.ellipse((x - r - 2, y - r - 2, x + r + 2, y + r + 2), BACK)
-                c.g.ellipse((x - r, y - r, x + r, y + r), YELLOW if day != self.today else mix(YELLOW, BACK, 0.3))
-        self.pins(c, row, rows_of_labels, y0, a, frame, titles)
-        return water + 1 + down
-
-    def pins(self, c, row, rows, y0, a, frame, titles):
-        """A post: a line down to the water on its day, with its title at the top."""
-        days, x0, step, *_ = frame
-        taken = [0] * max(1, rows)
-        for p in a.posts:
-            x = x0 + (days.index(p.date[:10]) + 0.5) * step
-            col = int(x // self.cell[0])
-            lit = self.hover and self.hover[0] == "post" and self.hover[1] == p.url
-            line = next((r for r in range(rows) if taken[r] <= col), None) if titles else None
-            top = c.y(row + (line if line is not None else rows)) + (self.cell[1] * 0.2)
-            c.box(round(x), top, round(x) + max(1, round(self.cell[1] / 14)), y0, INK if lit else SOFT)
-            if line is None:
-                continue
-            following = [int((x0 + (days.index(q.date[:10]) + 0.5) * step) // self.cell[0]) for q in a.posts if q.date > p.date]
-            room = min([self.cols - 1 - col - 2] + ([n - col - 3 for n in following[:1]] if line == rows - 1 else []))
-            text = p.title
-            if p.points is not None and length(text) + 12 <= room:
-                text += "  " + model.plural(p.points, "point")
-            if room < 18 and col - frame[1] // self.cell[0] > 24:                   # near the right edge, the words go to the left of the pin
-                text = fit(text, int(min(48, col - frame[1] // self.cell[0] - 1)))
-                at = col - 1 - length(text)
-            else:
-                text, at = fit(text, max(0, room)), col + 2
-            c.write(row + line, at, text, INK if lit else SOFT)
-            c.spot(c.x(at), c.y(row + line), c.x(at + length(text)), c.y(row + line + 1), ("post", p.url))
-            taken[line] = at + length(text) + 1
-
-    def numbers(self, c, row, a, right, days):
-        """What the days on screen add up to, beside the lane."""
-        if not right:
-            return
-        col = self.cols - right + 1
-        for color, s, values in ((LOOKED, a.looked, a.up), (TOOK, a.took, a.down), (STARRED, a.starred, a.stars)):
-            if s is None or not values:
-                continue
-            total = sum(values.values())
-            what = {LOOKED: model.words(s.metric).split(",")[0], TOOK: model.words(s.metric).split(",")[0], STARRED: "stars"}[color]
-            text = f"{'+' if color == STARRED and total > 0 else ''}{model.number(total)} {model.noun(what, total)}"
-            c.key(row, col, color)
-            c.write(row, col + 2, text, INK if total else DIM)
-            row += 1
-
-    def axis(self, c, row, frame, left, right):
-        days, x0, step, *_ = frame
-        last = self.cols - right
-        c.right(row, last, "today", DIM)
-        gap = next(g for g in (7, 14, 30, 60, 90, 180) if g * step >= 11 * self.cell[0]) if step * 180 >= 11 * self.cell[0] else 180
-        for back in range(gap, len(days), gap):
-            col = int((x0 + (len(days) - 1 - back) * step) // self.cell[0])
-            text = model.nice_day(days[-1 - back])
-            if col >= left - 1 and col + length(text) < last - 6:
-                c.write(row, col, text, DIM)
-
-    def weekends(self, c, frame, y0, y1):
-        days, x0, step, *_ = frame
-        if len(days) > 100:
-            return
-        for i, d in enumerate(days):
-            if model.dt.date.fromisoformat(d).weekday() >= 5:
-                c.box(round(x0 + i * step), y0, round(x0 + (i + 1) * step), y1, (30, 30, 32))
+    def finding(self):
+        """The one sentence worth reading."""
+        if self.inside is not None:
+            side = self.shown()[0]
+            effect = model.post_effect(model.charts(side.project.series), side.project.posts, self.today)
+            return effect[1] if effect else side.grew()[1] if side.grew() else f"{side.name}: {side.says('visits')}"
+        best, said = 0, None
+        for s in self.sides:
+            effect = model.post_effect(model.charts(s.project.series), s.project.posts, self.today)
+            if effect and effect[0] > best:
+                best, said = effect[0], f"{s.name}: {effect[1][0].lower()}{effect[1][1:]}"
+        if said:
+            return said
+        for s in self.sides:
+            if s.grew() and s.grew()[0] > best:
+                best, said = s.grew()
+        return said or model.overview_headline(self.projects, self.today)
 
     def board(self, c):
-        row = self.head(c, model.overview_headline(self.projects, self.today)) + 1
-        left, right = self.sides()
-        frame = self.frame(left, right, 30)
-        lanes = [Lane(p, frame[0]) for p in self.projects]
-        shown = [a for a in lanes if any(a.up.values()) or any(a.down.values()) or any(a.stars.values()) or a.posts]
-        quiet = [a for a in lanes if a not in shown]
-        foot = FOOT if self.rows >= 34 else 0
-        room = self.rows - 1 - foot - (row + 3) - 2 - (2 if quiet else 0)
-        shown, hidden = self.fitting(shown, room)
-        frame, scale, need = self.heights(shown, room, frame) if shown else (frame, (1, 1), [])
-        row = self.legend(c, row, scale) + 1
-        spare = max(0, room - sum(u + d + 2 + self.labels(a) for (u, d), a in zip(need, shown)))
-        between = 1 + min(2, spare // max(1, len(shown)))
-        end = row + sum(u + d + 1 + between + self.labels(a) for (u, d), a in zip(need, shown))
-        self.weekends(c, frame, c.y(row), c.y(end))
-        for a, (up, down) in zip(shown, need):
-            i = lanes.index(a) if a in lanes else 0
-            water = row + self.labels(a) + up
-            tall = up + 1 + down + self.labels(a)
-            if i == self.chosen:
-                c.box(0, c.y(row), max(2, self.cell[0] / 5), c.y(row + tall), INK)
-            c.spot(0, c.y(row), c.w, c.y(row + tall), ("project", i))
-            c.write(water, 1, a.project.name, INK, True, left - 2)
-            stars = model.stars_now(a.project.series)
-            if stars is not None:
-                c.write(water + 1, 1, model.plural(stars, "star"), DIM, room=left - 2)
-            self.lane(c, row, a, up, down, scale, frame, left)
-            self.numbers(c, min(water - 1, row + tall - 3) if tall >= 3 else row, a, right, frame[0])
-            row += tall + between
-        self.axis(c, row, frame, left, right)
-        row += 2
-        if quiet or hidden:
-            names = [a.project.name for a in quiet]
-            text = "Nothing in 30 days: " + ", ".join(names) if names else ""
-            if hidden:
-                text += ("   " if text else "") + f"{hidden} more: press ↓ or make the pane taller"
-            c.write(row, 1, text, DIM, room=self.cols - 2)
-        if foot:
-            self.foot(c, self.rows - 1 - foot, lanes[self.chosen] if lanes else None)
-
-    def fitting(self, lanes, room):
-        """The lanes that fit when each is as low as it can be, scrolled so the chosen one is among them."""
-        most = max(1, room // 5)
-        if len(lanes) <= most:
-            self.first = 0
-            return lanes, 0
-        names = [a.project.name for a in lanes]
-        now = self.projects[self.chosen].name
-        if now in names:
-            self.first = max(min(self.first, names.index(now)), names.index(now) - most + 1)
-        self.first = min(self.first, len(lanes) - most)
-        return lanes[self.first:self.first + most], len(lanes) - most
-
-    def foot(self, c, row, a):
-        """What the mouse is on: a day, a post, or else the chosen project."""
-        c.box(c.x(1), c.y(row) + self.cell[1] // 2, c.x(self.cols - 1), c.y(row) + self.cell[1] // 2 + 1, LINE)
-        row += 1
-        kind = self.hover[0] if self.hover else None
-        if kind == "post":
-            p = next((p for x in self.projects for p in x.posts if p.url == self.hover[1]), None)
-            project = next((x for x in self.projects if p in x.posts), None)
-            if p:
-                return self.about_post(c, row, p, Lane(project, [self.today]), True)
-        if kind and kind != "post":
-            project = next((p for p in self.projects if p.name == kind), None)
-            if project:
-                return self.about_day(c, row, project, self.hover[1])
-        if a is None:
-            return
-        c.write(row, 1, a.project.name, INK, True)
-        for i, line in enumerate(wrap(model.headline(a.project.series, a.project.posts, self.today), self.cols - 2, 2)):
-            c.write(row + 1 + i, 1, line, SOFT)
-        if a.took and model.inflated(a.took.source, a.took.metric):
-            c.write(row + 3, 1, f"{model.words(a.took.metric).split(',')[0].capitalize()} include bots and CI.", DIM)
-        if self.notes:
-            c.write(row + 4, 1, self.notes[0] + (f"  (and {len(self.notes) - 1} more: ripples notes)" if len(self.notes) > 1 else ""), DIM, room=self.cols - 2)
-
-    def about_day(self, c, row, project, day):
-        when = model.dt.date.fromisoformat(day)
-        col = c.write(row, 1, project.name, INK, True)
-        c.write(row, col + 2, f"{when:%A} {when.day} {when:%b}" + (", so far" if day == self.today else ""), DIM)
-        row += 1
-        for lane, color in (("visits", LOOKED), ("installs", TOOK), ("stars", STARRED)):
-            got = []
-            for s in project.series:
-                v = s.values.get(day) if s.kind == "daily" else s.change(day) if s.kind == "total" else None
-                if v is not None and model.lane(s.metric) == lane and not (s.metric == "stars" and got):
-                    got.append(f"{s.amount(v)}" + (" more" if s.kind == "total" else ""))
-            c.key(row, 1, color)
-            c.write(row, 3, ",  ".join(got) if got else "not recorded", INK if got else DIM, room=self.cols - 4)
+        aside = c.right(0, self.cols - 1, self.when(), DIM) if self.when() else self.cols
+        row = 0
+        if self.inside is not None and len(self.sides) > 1:
+            col = c.write(0, 1, "All projects", DIM)
+            c.spot(0, 0, c.x(col + 1), c.y(1), ("back",))
+            c.write(0, col, f" › {self.inside}", DIM)
+            row = 1
+        lines = wrap(self.finding(), (self.cols if row else aside) - 3, 2)
+        for i, line in enumerate(lines):
+            c.write(row + i, 1, line, INK, True)
+        row += len(lines)
+        if self.news:
+            c.write(row, 1, "Since you last looked: " + ", ".join(self.news), GOOD, room=self.cols - 2)
             row += 1
-        for p in [p for p in project.posts if p.date[:10] == day][:2]:
-            c.write(row, 3, f"{model.SOURCE_NAMES.get(p.source, p.source)}: {p.title}", SOFT, room=self.cols - 4)
-            row += 1
+        row = self.totals(c, row + 1)
+        ranked = self.ranked()
+        froms, pages = self.lists("referrer:"), self.lists("page:")
+        if self.inside is None:
+            under = 2 + 2 * len(ranked) + 1
+            room = self.rows - row - 2
+            lists = min(7, max(len(froms), len(pages))) + 2 if froms or pages else 0
+            if room - under - lists < 14:
+                lists = 0
+            if room - under < 10:
+                under = 2 + len(ranked) + 1 if room - len(ranked) - 3 >= 8 else 0
+            row = self.chart(c, row, max(4, room - under - lists))
+            if under:
+                row = self.table(c, row + 1, ranked, 2 if under > 3 + len(ranked) else 1)
+        else:
+            lists = min(12, max(len(froms), len(pages))) + 2 if froms or pages else 0
+            posts = self.posts()
+            also = self.also()
+            under = (len(posts) * 2 + 2 if posts else 0) + (2 if also else 0)
+            room = self.rows - row - 2
+            if room - under - lists < 8:
+                lists = 0
+            if room - under < 8:
+                under, posts, also = 0, [], ""
+            row = self.chart(c, row, max(4, room - under - lists)) + 1
+            row = self.about_posts(c, row, posts)
+            if also:
+                c.write(row, 1, also, SOFT, room=self.cols - 2)
+                row += 2
+        if lists:
+            half = self.cols // 2
+            self.listing(c, row, 1, half - 2, "Where they came from", froms, lists - 2)
+            self.listing(c, row, half + 1, self.cols - 1, "What they opened", pages, lists - 2)
+        if self.notes and row + lists < self.rows - 1:
+            c.write(self.rows - 2, 1, self.notes[0] + (f"  (and {len(self.notes) - 1} more: ripples notes)" if len(self.notes) > 1 else ""), DIM, room=self.cols - 2)
 
-    def about_post(self, c, row, p, a, whole=False):
-        """A post and what the three days after it did, against the three before."""
-        lit = whole or self.hover and self.hover[0] == "post" and self.hover[1] == p.url
-        score = [model.plural(p.points, "point")] if p.points is not None else []
-        score += [model.plural(p.comments, "comment")] if p.comments else []
-        aside = c.right(row, self.cols - 1, ", ".join(score), DIM) if score else self.cols
-        col = c.write(row, 1, model.nice_day(p.date), DIM)
-        col = c.write(row, 9, model.SOURCE_NAMES.get(p.source, p.source), DIM)
-        c.write(row, col + 2, p.title, INK if lit else SOFT, whole, room=aside - col - 4)
-        c.spot(0, c.y(row), c.w, c.y(row + 2), ("post", p.url))
-        col = 9
-        for color, s in ((LOOKED, a.looked), (TOOK, a.took), (STARRED, a.starred)):
-            if s is None:
-                continue
-            x = model.around(s, p.date[:10], self.today)
-            if x["after"] is None or x["before"] is None:
-                text = "three days not over yet" if x["waiting"] else "days missing"
-                if color != LOOKED:
-                    continue
+    def totals(self, c, row):
+        """Three big numbers. Clicking one shows it on the chart."""
+        wide, tall = (self.cols - 2) // 3, self.rows >= 30
+        for i, (lane, word) in enumerate(LANES.items()):
+            col, on = 1 + i * wide, lane == self.lane
+            bins = self.frame(lane)
+            first, last = (bins[0][0], bins[-1][1]) if bins else ("", "")
+            v = sum(s.total(lane, first, last) or 0 for s in self.shown())
+            days = {d for s in self.shown() for d in s.days[lane] if first <= d <= last}
+            if lane == "stars":
+                v = max(v, sum(s.now or 0 for s in self.shown()))
+                label = "stars in all"
             else:
-                text = f"{model.number(x['before'])} → {model.number(x['after'])} {model.words(s.metric).split(',')[0]}"
-            if col + length(text) + 2 >= self.cols:
+                label = f"{word}s in {len(days)} days" if days else f"no {word}s recorded"
+            over = self.hover == ("lane", lane)
+            ink = INK if on or over else DIM
+            if tall:
+                c.big(c.x(col), c.y(row), model.number(v), c.cell[1] * 2.1, ink)
+                c.write(row + 2, col, label, SOFT if on or over else DIM, room=wide - 2)
+                c.box(c.x(col), c.y(row + 3) + 4, c.x(col + wide - 2), c.y(row + 3) + 4 + (3 if on else 1), INK if on else LINE)
+            else:
+                end = c.write(row, col, model.number(v) + " ", ink, on)
+                c.write(row, end, label, SOFT if on else DIM, room=wide - 2 - (end - col))
+            c.spot(c.x(col), c.y(row), c.x(col + wide - 1), c.y(row + (4 if tall else 1)), ("lane", lane))
+        return row + (4 if tall else 2)
+
+    def explain(self, bins, unit):
+        """The line over the chart: how to read it, or what the mouse is on."""
+        word, day = LANES[self.lane], self.on_day()
+        if day is not None and any(a <= day <= b for a, b in bins):
+            a, b = next(x for x in bins if x[0] <= day <= x[1])
+            got = [(s.total(self.lane, a, b), s.name) for s in self.shown()]
+            known = sorted(((v, n) for v, n in got if v), reverse=True)
+            when = day_name(a) if a == b else f"{model.nice_day(a)} to {model.nice_day(b)}"
+            if a <= self.today <= b:
+                when += ", so far"
+            if all(v is None for v, _ in got):
+                return f"{when}: not recorded"
+            total = sum(v for v, _ in known)
+            who = ", ".join(f"{n} {model.number(v)}" for v, n in known) if self.inside is None else ""
+            return f"{when}: {many(total, word)}" + (f" ({who})" if who else "")
+        each = f"Each square is {'one ' + word if unit == 1 else 'up to ' + many(unit, word)}."
+        bots = self.lane == "installs" and any(s.series["installs"] and model.inflated(s.series["installs"].source, s.series["installs"].metric) for s in self.shown())
+        clones = [s.series["installs"].metric == "clones" for s in self.shown() if s.series["installs"]]
+        if bots:
+            each += " These are copies of the code (git clones), and robots are counted too." if all(clones) else " Robots are counted too."
+        return each
+
+    def chart(self, c, row, rows):
+        """Columns of squares, one column for each day or week. Returns the row after it."""
+        bins, left, right = self.frame(), 1, self.cols - 1
+        if not bins:
+            c.write(row + rows // 2, left, f"No {LANES[self.lane]}s recorded", DIM)
+            return row + rows
+        posts = {}
+        for s in self.shown():
+            for p in s.project.posts:
+                i = next((i for i, (a, b) in enumerate(bins) if a <= p.date[:10] <= b), None)
+                if i is not None:
+                    posts.setdefault(i, []).append((s, p))
+        stacks = [[(s, s.total(self.lane, a, b)) for s in self.shown()] for a, b in bins]
+        sums = [sum(v or 0 for _, v in st) for st in stacks]
+        wide = (c.x(right) - c.x(left)) / len(bins)
+        axis = 2 if len(bins) <= 16 and rows >= 9 else 1
+        pins = min(3, len(posts)) if rows >= 10 else 0
+        high = c.cell[1] * max(1, rows - 1 - 1 - axis - pins) - 3
+        unit, k, size = self.squares(max(sums) or 1, wide * 0.86, high, max(4.0, c.cell[1] / 4.5))
+        c.write(row, left, self.explain(bins, unit), INK if self.on_day() else SOFT, room=right - left - 16)
+        self.choices(c, row, right)
+        base, top = c.y(row + rows - axis), row + 1 + pins
+        gap = 1 if size < 9 else 2
+        for n, i in enumerate(sorted(posts)[-3:]):              # posts first, so that the squares stand in front of the line
+            x = c.x(left) + (i + 0.5) * wide
+            s, p = posts[i][0]
+            text = fit(p.title + (f" and {len(posts[i]) - 1} more" if len(posts[i]) > 1 else ""), 40)
+            col = round(x / c.cell[0])
+            col = col + 1 if col + length(text) + 2 < right else max(left, col - length(text) - 1)
+            c.g.line((x, c.y(row + 1 + n) + 4, x, base), fill=mix(BACK, INK, 0.35), width=max(1, round(c.cell[1] / 16)))
+            c.write(row + 1 + n, col, text, INK, room=right - col)
+            c.spot(c.x(col), c.y(row + 1 + n), c.x(col + length(text)), c.y(row + 2 + n), ("post", p.url))
+        for i, (a, b) in enumerate(bins):
+            x0 = c.x(left) + i * wide
+            c.spot(x0, c.y(top), x0 + wide, base + c.cell[1], ("day", a))
+            if self.on_day() == a:
+                c.box(x0, c.y(top) - 2, x0 + wide, base, (36, 36, 38))
+            known, so_far, j, cum = [v for _, v in stacks[i] if v is not None], a <= self.today <= b, 0, 0
+            x1 = x0 + (wide - k * size) / 2
+            for s, v in stacks[i]:
+                cum += v or 0
+                color = s.color if self.lit(s.name) and self.on_day() in (None, a) else mix(BACK, s.color, 0.3)
+                color = mix(BACK, color, 0.6) if so_far else color
+                first = j
+                while j < math.ceil(cum / unit) and v:
+                    x, y = x1 + (j % k) * size, base - 2 - (j // k + 1) * size
+                    c.box(round(x), round(y), round(x + size) - gap, round(y + size) - gap, color)
+                    j += 1
+                if j > first:
+                    c.spot(x1, base - 2 - ((j - 1) // k + 1) * size, x1 + k * size, base - 2 - (first // k) * size, ("square", s.name, a))
+            tall = -(-j // k)
+            if not known:
+                c.write(row + rows - axis - 1, round((x0 + wide / 2) / c.cell[0] - 0.5), "?", DIM)
+            elif sums[i] and (len(bins) <= 16 or sums[i] == max(sums)):
+                text = model.number(sums[i])
+                at = max(row + 1, math.floor((base - 2 - tall * size) / c.cell[1]) - 1)
+                c.write(at, round((x0 + wide / 2) / c.cell[0] - length(text) / 2), text, INK if sums[i] == max(sums) or self.on_day() == a else DIM, sums[i] == max(sums))
+        c.box(c.x(left), base, c.x(right), base + 2, (84, 84, 88))
+        self.axis(c, row + rows - axis, bins, wide, left, axis)
+        return row + rows
+
+    def squares(self, most, wide, high, least):
+        """(how many one square stands for, squares side by side, their size) so that the highest column fits."""
+        for unit in UNITS:
+            n, best = math.ceil(most / unit), (0, 1)
+            for k in range(1, max(2, int(wide / least) + 1)):
+                best = max(best, (min(wide / k, high / math.ceil(n / k), self.cell[1] * 1.6), -k))
+            if best[0] >= least:
+                return unit, -best[1], best[0]
+        return unit, 1, max(1.0, best[0])
+
+    def axis(self, c, row, bins, wide, left, rows):
+        month = None
+        end = 0
+        for i, (a, b) in enumerate(bins):
+            d = dt.date.fromisoformat(a)
+            mid = (c.x(left) + (i + 0.5) * wide) / c.cell[0]
+            if rows == 2:
+                c.write(row, round(mid - 1.5), f"{d:%a}", SOFT if d.weekday() < 5 else DIM)
+                text = f"{d.day} {d:%b}" if d.month != month else str(d.day)
+                c.write(row + 1, round(mid - length(text) / 2), text, DIM)
+            elif d.month != month if a != b else i % 7 == 0:
+                text = f"{d:%B}" if a != b else f"{d.day} {d:%b}"
+                col = round(mid - 0.5)
+                if col > end and col + length(text) < self.cols:
+                    end = c.write(row, col, text, DIM) + 1
+            month = d.month
+
+    def choices(self, c, row, right):
+        """How far back to look, once there is more than a month."""
+        known = sorted({d for s in self.shown() for d, v in s.days[self.lane].items() if v is not None})
+        if self.lane == "stars" or len(known) <= 31:
+            return
+        now, col = self.spans.get(self.lane, 30), right
+        for n, text in ((365, "year"), (90, "3 months"), (30, "month")):
+            col = c.right(row, col, text, INK if n == now else DIM)
+            c.spot(c.x(col), c.y(row), c.x(col + length(text)), c.y(row + 1), ("span", n))
+            col -= 2
+
+    # ---- the table
+
+    def table(self, c, row, ranked, tall):
+        day = self.on_day()
+        bins = self.frame()
+        a, b = next((x for x in bins if day and x[0] <= day <= x[1]), (None, None))
+        end, each = self.cols - 1, 10
+        lanes = list(LANES) if self.cols >= 64 else [self.lane]
+        first = end - each * len(lanes)
+        spark = (first - 20, first - 2) if self.cols >= 84 and tall > 1 else None
+        what = {"visits": "Visits", "installs": "Downloads", "stars": "Stars"}
+        if a:
+            c.write(row, 4, f"On {day_name(a)}" if a == b else f"{model.nice_day(a)} to {model.nice_day(b)}", INK)
+        elif spark:
+            c.write(row, spark[0], f"{what[self.lane]} over time", DIM, room=20)
+        for i, lane in enumerate(lanes):
+            c.right(row, first + each * (i + 1) - 1, what[lane], SOFT if lane == self.lane else DIM)
+        row += 1
+        reach = {lane: (x[0][0], x[-1][1]) if (x := self.frame(lane)) else ("", "") for lane in lanes}
+        value = lambda s, lane: s.total(lane, a, b) if a else (s.now if lane == "stars" and s.now is not None else s.total(lane, *reach[lane]))
+        most = {lane: max([value(s, lane) or 0 for s in ranked] + [1]) for lane in lanes}
+        for s in ranked:
+            if row + tall > self.rows - 1:
                 break
-            c.key(row + 1, col, color)
-            col = c.write(row + 1, col + 2, text, SOFT) + 3
-
-    def page(self, c):
-        project = self.projects[self.chosen]
-        row = self.head(c, model.headline(project.series, project.posts, self.today), project.name) + 1
-        left, right = 1, self.sides()[1]
-        frame = self.frame(left, right, self.span)
-        a = Lane(project, frame[0])
-        rest = [s for s in model.charts(project.series) if s not in (a.looked, a.took, a.starred) and model.lane(s.metric) in ("visits", "installs")][:3]
-        froms = sorted(((s.latest()[1], model.words(s.metric)) for s in project.series if s.metric.startswith("referrer:")), reverse=True)[:6]
-        pages = sorted(((s.latest()[1], model.words(s.metric)) for s in project.series if s.metric.startswith("page:")), reverse=True)[:6]
-        other = self.others(project, a, rest)
-        posts = sorted(project.posts, key=lambda p: p.date, reverse=True)[:max(1, (self.rows - 34) // 4)] if self.rows >= 34 else []
-        lists = max(len(froms), len(other)) + 2 if (froms or other) and self.rows >= 30 else 0
-        below = (len(posts) * 3 + 1 if posts else 0) + lists + 1
-        room = max(6, self.rows - row - 4 - below - (5 * len(rest) if self.rows >= 50 else 0))
-        rest = rest if self.rows >= 50 else []
-        frame, scale, need = self.heights([a], room, frame)
-        row = self.legend(c, row, scale, thing(a.looked) or "visits", thing(a.took) or "downloads") + 1
-        up, down = need[0]
-        self.weekends(c, frame, c.y(row), c.y(row + self.labels(a) + up + 1 + down))
-        self.numbers(c, max(row, row + self.labels(a) + up - 1), a, right, frame[0])
-        row = self.lane(c, row, a, up, down, scale, frame, left)
-        self.axis(c, row, frame, left, right)
-        row += 2
-        for s in rest:                                      # more counts of the same kind, each on its own scale, which is said
-            row = self.small(c, row, s, frame, right)
-        if posts:
-            c.write(row, 1, "Posts", INK, True)
-            c.write(row, 9, "the three days before → the three days from it on", DIM)
+            on = self.hover and self.hover[0] in ("row", "square") and self.hover[1] == s.name or self.marked == s.name
+            if on:
+                c.box(0, c.y(row), c.w, c.y(row + tall), (42, 42, 44))
+            c.key(row, 1, s.color)
+            c.write(row, 4, s.name, INK, on, room=(spark[0] if spark else first) - 5)
+            if tall > 1:
+                c.write(row + 1, 4, s.says(self.lane), DIM, room=(spark[0] if spark else first) - 5)
+            for i, lane in enumerate(lanes):
+                v, x = value(s, lane), first + each * i
+                if v:
+                    c.box(c.x(x + 1), c.y(row) + 2, c.x(x + each) - 2, c.y(row + 1) - 1 + (c.cell[1] // 2 if tall > 1 else 0), mix(BACK, BLUE, 0.12 + 0.6 * math.sqrt(v / most[lane])), r=3)
+                c.right(row, x + each - 1, "–" if v is None else model.number(v), INK if v else DIM)
+            if spark:
+                self.spark(c, s, bins, c.x(spark[0]), c.y(row) + 3, c.x(spark[1]), c.y(row + 1) + c.cell[1] * 0.6)
+            c.spot(0, c.y(row), c.w, c.y(row + tall), ("row", s.name))
+            row += tall
+        quiet = [s.name for s in self.sides if s not in ranked]
+        if quiet and row < self.rows - 1:
+            c.write(row, 4, "Nothing yet: " + ", ".join(quiet), DIM, room=self.cols - 5)
             row += 1
-            for p in posts:
-                self.about_post(c, row, p, a)
-                row += 3
-        elif self.rows >= 34:
-            c.write(row, 1, "No posts yet. Mark one with: ripples post URL TITLE", DIM, room=self.cols - 2)
+        return row + 1
+
+    def spark(self, c, s, bins, x0, y0, x1, y1):
+        """The project's own shape, at its own scale."""
+        got = [s.total(self.lane, a, b) for a, b in bins]
+        most, wide = max([v or 0 for v in got] + [1]), (x1 - x0) / max(1, len(bins))
+        for i, v in enumerate(got):
+            high = (y1 - y0) * (v or 0) / most
+            c.box(x0 + i * wide, y1 - max(1, high), x0 + (i + 1) * wide - (2 if wide > 5 else 0), y1, s.color if v else LINE)
+
+    # ---- where they came from
+
+    def lists(self, kind):
+        """[(words, [(side, how many)])], the most first."""
+        out = {}
+        for s in self.shown():
+            for name, v in s.named(kind).items():
+                out.setdefault(name, []).append((s, v))
+        return sorted(out.items(), key=lambda x: -sum(v for _, v in x[1]))
+
+    def listing(self, c, row, left, right, title, items, most):
+        c.write(row, left, title, SOFT)
+        if not items:
+            c.write(row + 1, left, "not recorded", DIM)
+            return
+        items = items[:most]
+        name = min(max(length(n) for n, _ in items), (right - left) // 2)
+        top = max(sum(v for _, v in who) for _, who in items)
+        x0, room = c.x(left + name + 1), c.x(right - 5) - c.x(left + name + 1)
+        size = c.cell[1] * 0.5
+        unit = next(u for u in UNITS if math.ceil(top / u) * size <= room or u == UNITS[-1])
+        for i, (words, who) in enumerate(items):
+            r, x, done, cum = row + 1 + i, x0, 0, 0
+            lit = any(self.lit(s.name) for s, _ in who)
+            c.write(r, left, words, INK if lit else DIM, room=name)
+            for s, v in who:
+                cum += v
+                while done < math.ceil(cum / unit):
+                    y = c.y(r) + (c.cell[1] - size) / 2
+                    c.box(round(x), round(y), round(x + size) - 2, round(y + size) - 2, s.color if self.lit(s.name) else mix(BACK, s.color, 0.3))
+                    x += size
+                    done += 1
+            c.write(r, math.ceil(x / c.cell[0]) + 1, model.number(cum), INK if lit else DIM)
+
+    # ---- one project
+
+    def posts(self):
+        return sorted(self.shown()[0].project.posts, key=lambda p: p.date, reverse=True)[:4]
+
+    def also(self):
+        """Numbers that don't have a chart."""
+        out, s = [], self.shown()[0]
+        for x in s.project.series:
+            day, v = x.latest()
+            if v and x not in s.series.values() and x.kind != "daily" and not x.metric.startswith(("referrer:", "page:")) and x.metric != "stars":
+                out.append(x.amount(v).replace(", last ", " in ") if x.metric != "dependents" else f"{model.number(v)} packages use it")
+        while out and length("Also: " + ", ".join(out)) > self.cols - 2:
+            out.pop()
+        return "Also: " + ", ".join(out) if out else ""
+
+    def about_posts(self, c, row, posts):
+        """Each post, and what the three days after it did against the three before."""
+        if not posts:
+            return row
+        side = self.shown()[0]
+        c.write(row, 1, "Three days before each post, and the three from it on", SOFT, room=self.cols - 2)
+        row += 1
+        for p in posts:
+            on = self.hover == ("post", p.url)
+            col = c.write(row, 1, f"{model.nice_day(p.date)}, {model.SOURCE_NAMES.get(p.source, p.source)}: ", DIM)
+            c.write(row, col, p.title, INK, on, room=self.cols - col - 1)
+            got = []
+            for lane, word in LANES.items():
+                x = side.series[lane] and model.around(side.series[lane], p.date[:10], self.today)
+                if x and x["before"] is not None and x["after"] is not None:
+                    got.append(f"{word}s {model.number(x['before'])} → {model.number(x['after'])}")
+                elif x and x["waiting"] and lane == "visits":
+                    got.append("the three days aren't over yet")
+            c.write(row + 1, 3, "   ".join(got) or "those days weren't recorded", SOFT, room=self.cols - 4)
+            c.spot(0, c.y(row), c.w, c.y(row + 2), ("post", p.url))
             row += 2
-        if lists and row + 2 < self.rows - 2:
-            self.lists(c, row, froms or pages, "Where visits came from, last 14 days" if froms else "Pages, last 14 days", other)
+        return row + 1
 
-    def others(self, project, a, rest):
-        """The numbers that have no chart: rolling counts, forks, members."""
-        drawn = [(s.source, s.thing, s.metric) for s in (a.looked, a.took, a.starred, *rest) if s]
-        out = []
-        for s in project.series:
-            if (s.source, s.thing, s.metric) in drawn or s.metric.startswith(("referrer:", "page:")) or s.kind == "daily":
-                continue
-            v = s.latest()[1]
-            if v:
-                out.append((model.number(v) if s.kind != "rank" else f"#{v:.0f}", model.words(s.metric) if s.source == "dependents" else s.title))
-        return out[:6]
-
-    def lists(self, c, row, bars, title, other):
-        """Ranked bars on the left, plain numbers on the right."""
-        half = self.cols // 2 if bars and other and self.cols >= 80 else self.cols - 1
-        if bars:
-            c.write(row, 1, title, INK, True, half - 2)
-            most, wide = bars[0][0] or 1, max(length(w) for _, w in bars)
-            wide = min(wide, half // 2)
-            for i, (v, words) in enumerate(bars):
-                if row + 1 + i >= self.rows - 2:
-                    break
-                c.write(row + 1 + i, 1, words, SOFT, room=wide)
-                x = c.x(wide + 2)
-                room = c.x(half - 8) - x
-                c.box(x, c.y(row + 1 + i) + self.cell[1] * 0.3, x + max(2, room * v / most), c.y(row + 1 + i) + self.cell[1] * 0.7, LOOKED)
-                c.write(row + 1 + i, wide + 3 + int(room * v / most / self.cell[0]), model.number(v), INK)
-        if other and (not bars or half < self.cols - 1):
-            col = half + 2 if bars else 1
-            c.write(row, col, "Also", INK, True)
-            for i, (v, words) in enumerate(other):
-                if row + 1 + i < self.rows - 2:
-                    c.right(row + 1 + i, col + 7, v, INK)
-                    c.write(row + 1 + i, col + 9, words, SOFT)
-
-    def small(self, c, row, s, frame, right):
-        days, x0, step, *_ = frame
-        got = by_day(s, days)
-        most = max(got.values(), default=0) or 1
-        color = LOOKED if model.lane(s.metric) == "visits" else TOOK
-        floor, tall = round(c.y(row + 3)), self.cell[1] * 2
-        for i, d in enumerate(days):
-            if d in got:
-                x = round(x0 + i * step)
-                c.box(x, floor - 1, round(x + step) + 1, floor, (74, 74, 78))
-                c.box(x + 1, floor - round(tall * max(0, got[d]) / most), max(x + 2, round(x + step) - 1), floor, mix(color, BACK, 0.45 if d == self.today else 0))
-        c.write(row, 1, thing(s), SOFT)
-        c.write(row, length(thing(s)) + 3, f"most in a day: {model.number(most)}", DIM)
-        if right:
-            c.write(row + 2, self.cols - right + 3, f"{model.number(sum(got.values()))} in all", INK)
-        return row + 5
-
-    # ---- acting
+    # ---- mouse and keys
 
     def move(self, x, y):
-        """The mouse moved. True if the screen has to be drawn again."""
-        got = self.canvas.at(x, y) if self.canvas else None
-        now = None
-        if got and got[0] == "day":
-            now = got[1], got[2]
-        elif got and got[0] == "post":
-            now = got
-        chosen = self.chosen
-        if not self.open and got:
-            name = got[1] if got[0] == "day" else None
-            self.chosen = got[1] if got[0] == "project" else next((i for i, p in enumerate(self.projects) if p.name == name), self.chosen)
-        changed = now != self.hover or chosen != self.chosen
+        now = self.canvas.at(x, y) if self.canvas else None
+        if now == self.hover:
+            return False
         self.hover = now
-        return changed
+        return True
 
     def press(self, x, y):
-        got = self.canvas.at(x, y) if self.canvas else None
-        if not got:
-            return
-        if got[0] == "post":
-            self.open_url(got[1])
-        elif not self.open:
-            self.chosen = got[1] if got[0] == "project" else next(i for i, p in enumerate(self.projects) if p.name == got[1])
-            self.open, self.hover = True, None
+        self.move(x, y)
+        what = self.hover
+        if not what:
+            return True
+        if what[0] == "lane":
+            self.lane = what[1]
+        elif what[0] in ("row", "square"):
+            self.go(what[1])
+        elif what[0] == "back":
+            self.go(None)
+        elif what[0] == "span":
+            self.spans[self.lane] = what[1]
+        elif what[0] == "post":
+            self.open_url(what[1])
+        return True
+
+    def go(self, name):
+        self.inside, self.marked = name if name or len(self.sides) > 1 else self.inside, None
+        if self.hover and self.hover[0] != "lane":
+            self.hover = None
 
     def wheel(self, x, y, up):
-        if not self.open:
-            self.key("up" if up else "down")
+        return False
+
+    def visit(self):
+        """Opens the project the mouse is on, or the one we are in, in the browser."""
+        name = self.hover[1] if self.hover and self.hover[0] in ("row", "square") else self.marked or self.inside
+        if self.hover and self.hover[0] == "post":
+            return self.open_url(self.hover[1])
+        side = next((s for s in self.sides if s.name == name), None)
+        repo = side and next((x.thing for x in side.project.series if x.source == "github" and re.fullmatch(r"[\w.-]+/[\w.-]+", x.thing)), None)
+        if repo:
+            self.open_url("https://github.com/" + repo)
 
     def key(self, name):
         if name in ("q", "quit"):
             self.done = True
-        elif name == "escape":
-            if self.open and len(self.projects) > 1:
-                self.open, self.hover = False, None
-            else:
+        elif name in ("escape", "backspace", "b"):
+            if self.inside is not None and len(self.sides) > 1:
+                self.go(None)
+            elif name == "escape":
                 self.done = True
         elif name == "r" and self.can_fetch and not self.fetching:
             self.wants_fetch = True
-        elif name in SPANS and self.open:
-            self.span, self.hover = SPANS[name], None
+        elif name == "o":
+            self.visit()
+        elif name in SPANS:
+            self.spans[self.lane] = SPANS[name]
         elif not self.projects:
             return
-        elif name == "enter":
-            self.open, self.hover = True, None
-        elif name in ("up", "k", "left", "h", "down", "j", "right", "l", "tab"):
-            step = -1 if name in ("up", "k", "left", "h") else 1
-            self.chosen, self.hover = (self.chosen + step) % len(self.projects), None
+        elif name == "enter" and self.marked:
+            self.go(self.marked)
+        elif name in ("left", "right", "h", "l", "tab"):
+            lanes = list(LANES)
+            self.lane = lanes[(lanes.index(self.lane) + (-1 if name in ("left", "h") else 1)) % 3]
+        elif name in ("up", "k", "down", "j"):
+            names = [s.name for s in self.ranked()]
+            step = 1 if name in ("down", "j") else -1
+            if self.inside is not None and len(names) > 1:
+                self.inside = names[(names.index(self.inside) + step) % len(names)] if self.inside in names else names[0]
+            elif names:
+                self.marked = names[(names.index(self.marked) + step) % len(names)] if self.marked in names else names[0 if step > 0 else -1]
+            self.hover = None
