@@ -1,7 +1,7 @@
 [project]
 name = "ripples"
 version = "0.1.0"
-description = "Did anyone look, install it, or star it? Your launch numbers and posts on one time axis, in the terminal"
+description = "See if anyone uses your open source projects: GitHub stars, traffic and downloads from npm, PyPI, crates.io and Homebrew on one screen. A Rex plugin."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

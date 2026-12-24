@@ -1,12 +1,16 @@
 # ripples
 
-Did anyone look, install it, or star it? Your launch numbers on one screen. A tool for
-[Rex](https://www.superlogical.com/rex).
+See if anyone is using your open source projects: visits, stars and downloads on one screen. In your
+terminal, with a key for [Rex](https://www.superlogical.com/rex).
 
 ![Invented launch numbers: three big totals, a chart where every small square is one visit in its project's color, with posts marked on it, and a table with each project's trend and numbers](assets/demo.png)
 
-Every square is one real visit, download or star, and your posts are marked on the same days. Point at a day or a project and
-the rest follows. Click a project to go in.
+GitHub dashboards stop at GitHub. ripples puts everything in one picture:
+
+- **Every source:** GitHub, npm, PyPI, crates.io, Homebrew, Docker Hub, Grafana, Plausible and [more](docs/details.md#the-config).
+- **What came after your post.** Hacker News and other posts are marked on the same days.
+- **Every square is one real visit,** download or star. Point at a day or a project and the rest follows.
+- **No server to run.** It fetches when you open it.
 
 ## Install
 
@@ -16,8 +20,9 @@ uv tool install git+https://github.com/NMitchem/ripples
 ripples --demo
 ```
 
-Then run `ripples` and press Enter to follow your GitHub repositories (needs `gh`). It also reads npm, PyPI, crates.io,
-Homebrew, Docker Hub, Hacker News, Grafana, Plausible and [more](docs/details.md#the-config).
+Then run `ripples` and press Enter to follow your GitHub repositories (needs `gh`).
+
+Or tell Claude Code: *Install github.com/NMitchem/ripples and set it up for my repositories.*
 
 ## In Rex
 
