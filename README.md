@@ -3,7 +3,7 @@
 See if anyone is using your open source projects: visits, stars and downloads on one screen. In your
 terminal, with a key for [Rex](https://www.superlogical.com/rex).
 
-![Invented launch numbers: three big totals, a chart where every small square is one visit in its project's color, with posts marked on it, and a table with each project's trend and numbers](assets/demo.png)
+![Invented launch numbers: three big totals, a chart where every small square is one visit in its project's color, with posts marked on it, and a table with each project's trend and numbers](assets/demo.gif)
 
 GitHub dashboards stop at GitHub. ripples puts everything in one picture:
 
